@@ -1,0 +1,40 @@
+# Каталоги сборки
+build/
+build-*/
+out/
+
+# Файлы CMake, попавшие в корень проекта
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+Makefile
+.ninja_deps
+.ninja_log
+.ninja_lock
+
+# Промежуточные файлы компилятора и компоновщика
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.exp
+*.tlog
+*.log
+
+# Исполняемые файлы
+*.exe
+
+# Библиотеки raylib лежат в репозитории (raylib/lib), поэтому *.lib и *.dll не игнорируются
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# Служебные файлы ОС
+Thumbs.db
+Desktop.ini
+.DS_Store

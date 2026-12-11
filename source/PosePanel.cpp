@@ -98,7 +98,10 @@ void draw_group(const Rectangle& _bounds, const char* _title)
 
 void PosePanel::set_pose(const CameraPose& _pose)
 {
-    const std::array<float, field_count> values {_pose.x, _pose.y, _pose.z, _pose.yaw, _pose.pitch, _pose.roll};
+    const osg::Vec3d position = pose_position(_pose);
+    const osg::Vec3d angles = pose_angles(_pose);
+    const std::array<float, field_count> values {float(position[0]), float(position[1]), float(position[2])
+                                                , float(angles[0]), float(angles[1]), float(angles[2])};
 
     for (std::size_t i = 0; i < field_count; ++i)
     {
@@ -114,7 +117,7 @@ void PosePanel::set_pose(const CameraPose& _pose)
 
 CameraPose PosePanel::pose() const
 {
-    return {fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value};
+    return make_pose(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
 }
 
 PosePanel::Action PosePanel::draw()
