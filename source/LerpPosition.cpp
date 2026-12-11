@@ -90,11 +90,13 @@ osg::Matrixd PositionLerpChase::current_position(const osg::Matrixd& _end_pos, d
 
         auto get_cos = [&]()
             {
+                // Кватернионы поворота и цели могут иметь противоположные знаки и задавать
+                // один поворот, поэтому угол берётся по модулю скалярного произведения.
                 auto ang_cos = final_rot.x() * current_rot.x()
                     + final_rot.y() * current_rot.y()
                     + final_rot.z() * current_rot.z()
                     + final_rot.w() * current_rot.w();
-                return osg::clampTo(ang_cos, -1., 1.);
+                return osg::clampTo(std::fabs(ang_cos), -1., 1.);
             };
 
         auto d_angle = acos(get_cos());

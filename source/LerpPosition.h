@@ -45,6 +45,11 @@ struct PositionLerpChase
     {
         a_speed = _angle_speed;
     }
+    // Расстояние, с которого камера не едет, а сразу встаёт в цель.
+    void reset_max_dist(double _max_dist)
+    {
+        max_dist = _max_dist;
+    }
 
     bool is_catch() const
     {
