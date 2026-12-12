@@ -4,6 +4,7 @@
 #include "raylib.h"
 
 #include "CameraPose.h"
+#include "Character.h"
 #include "LerpPosition.h"
 #include "PosePanel.h"
 #include "Scene.h"
@@ -41,6 +42,9 @@ void run()
     PosePanel panel;
     std::mt19937 rng(std::random_device{}());
 
+    // Персонаж стоит в центре пола, лицом вдоль +X.
+    Character character;
+
     // Стартовая поза в разрешённых пределах: максимальная высота 5 м и дальний угол пола.
     // Ось X - вперёд, Z - вправо, поэтому камера смотрит влево назад, к центру пола.
     // С высоты 5 м весь пол в кадр не помещается, взгляд направлен так, чтобы конусы были видны целиком.
@@ -58,8 +62,16 @@ void run()
 
         ClearBackground(RAYWHITE);
 
+        // Клавиши WASD двигают персонажа относительно камеры: W и S - от неё и к ней,
+        // A и D - влево и вправо. Пройдённый путь зависит от времени кадра, а не от их числа.
+        character.update(GetFrameTime()
+                       , move_direction(pose.pose
+                                      , IsKeyDown(KEY_W), IsKeyDown(KEY_S)
+                                      , IsKeyDown(KEY_A), IsKeyDown(KEY_D)));
+
         BeginMode3D(make_camera(pose));
         scene.draw();
+        character.draw();
         EndMode3D();
 
         switch (panel.draw())

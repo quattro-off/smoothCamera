@@ -104,6 +104,13 @@ osg::Vec3d pose_angles(const CameraPose& _pose)
     return {rad_to_deg(angles[0]), rad_to_deg(-angles[1]), rad_to_deg(-angles[2])};
 }
 
+Vector3 to_raylib(const osg::Vec3d& _v)
+{
+    // raylib рисует в правосторонней системе: X - вправо, Z - к зрителю.
+    // Ось «вперёд» проекта - это -Z у raylib, ось «вправо» - это +X.
+    return {float(_v[2]), float(_v[1]), float(-_v[0])};
+}
+
 Camera3D make_camera(const CameraPose& _pose)
 {
     const osg::Matrixd& matrix = _pose.pose;
@@ -112,11 +119,6 @@ Camera3D make_camera(const CameraPose& _pose)
     const osg::Vec3d forward(matrix(0, 0), matrix(0, 1), matrix(0, 2));
     const osg::Vec3d up(matrix(1, 0), matrix(1, 1), matrix(1, 2));
     const osg::Vec3d position = matrix.getTrans();
-
-    // raylib рисует в правосторонней системе: X - вправо, Z - к зрителю.
-    // Ось «вперёд» проекта - это -Z у raylib, ось «вправо» - это +X.
-    const auto to_raylib = [](const osg::Vec3d& _v)
-        { return Vector3{float(_v[2]), float(_v[1]), float(-_v[0])}; };
 
     Camera3D camera = {};
     camera.position = to_raylib(position);

@@ -28,6 +28,7 @@ add_executable(SmoothCamera
     source/LerpPosition.cpp
     source/Scene.cpp
     source/CameraPose.cpp
+    source/Character.cpp
     source/PosePanel.cpp
 	source/raygui.cpp
 )

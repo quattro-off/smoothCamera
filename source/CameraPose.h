@@ -28,6 +28,9 @@ osg::Vec3d  pose_position(const CameraPose& _pose);
 // Диапазоны: yaw и roll от -180 до 180, pitch от -90 до 90.
 osg::Vec3d  pose_angles(const CameraPose& _pose);
 
+// Вектор в осях raylib (X - вправо, Z - к зрителю), соответствующий вектору _v в осях проекта.
+Vector3     to_raylib(const osg::Vec3d& _v);
+
 // Камера raylib, стоящая в этой позе.
 Camera3D     make_camera(const CameraPose& _pose);
 
