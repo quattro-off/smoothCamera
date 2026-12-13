@@ -50,5 +50,19 @@
       "displayName": "Release",
       "configurePreset": "msvc-x64-release"
     }
+  ],
+  "testPresets": [
+    {
+      "name": "debug",
+      "displayName": "Debug",
+      "configurePreset": "msvc-x64",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release",
+      "displayName": "Release",
+      "configurePreset": "msvc-x64-release",
+      "output": { "outputOnFailure": true }
+    }
   ]
 }

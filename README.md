@@ -103,7 +103,8 @@ source/
     raygui.cpp          реализация raygui
 osgMath/                математика OpenSceneGraph (Matrixd, Quatd, Vec3d)
 raylib/                 заголовки и библиотеки raylib 6.2 и raygui 5.1-dev
-docs/camera-transitions-tz.md  ТЗ на новый механизм перемещения камеры (пока не реализован)
+docs/camera-transitions-tz.md  ТЗ на новый механизм перемещения камеры, редакция 1.0 (пока не реализован)
+docs/camera-transitions-tz-v1.1.md  действующая редакция 1.1 того же ТЗ
 ```
 
 `CameraPose` хранит положение и ориентацию камеры одной матрицей `osg::Matrixd`: поворот — в первых трёх строках и столбцах (в строках лежат оси камеры), перенос — в последней строке.

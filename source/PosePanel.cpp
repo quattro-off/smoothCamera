@@ -1,4 +1,5 @@
 #include "PosePanel.h"
+#include "CameraPose.h"
 
 #include <cmath>
 #include <format>
@@ -35,6 +36,7 @@ constexpr const char* position_title = "Position, m";
 constexpr const char* angles_title = "Angles, deg";
 constexpr const char* apply_title = "Apply";
 constexpr const char* random_title = "Random";
+constexpr const char* follow_title = "Follow";
 
 constexpr std::array<const char*, PosePanel::field_count> field_labels {"X", "Y", "Z", "Yaw", "Pitch", "Roll"};
 
@@ -46,12 +48,13 @@ struct Layout
     std::array<Rectangle, PosePanel::field_count>   fields;
     Rectangle                                       apply;
     Rectangle                                       random;
+    Rectangle                                       follow;
 };
 
 Layout make_layout()
 {
     const float content_x = panel_x + margin;
-    const float button_width = (content_width - margin) * 0.5f;
+    const float button_width = (content_width - 2.f * margin) / 3.f;     // как ширина поля
     const float field_step = field_width + margin;
 
     Layout layout {};
@@ -65,6 +68,7 @@ Layout make_layout()
 
     layout.apply = {content_x, y, button_width, button_height};
     layout.random = {content_x + button_width + margin, y, button_width, button_height};
+    layout.follow = {content_x + 2.f * (button_width + margin), y, button_width, button_height};
 
     const std::array<Rectangle*, 2> groups {&layout.position_group, &layout.angles_group};
     for (std::size_t i = 0; i < PosePanel::field_count; ++i)
@@ -98,8 +102,8 @@ void draw_group(const Rectangle& _bounds, const char* _title)
 
 void PosePanel::set_pose(const CameraPose& _pose)
 {
-    const osg::Vec3d position = pose_position(_pose);
-    const osg::Vec3d angles = pose_angles(_pose);
+    const osg::Vec3d position = _pose.pose_position();
+    const osg::Vec3d angles = _pose.pose_angles();
     const std::array<float, field_count> values {float(position[0]), float(position[1]), float(position[2])
                                                 , float(angles[0]), float(angles[1]), float(angles[2])};
 
@@ -117,7 +121,7 @@ void PosePanel::set_pose(const CameraPose& _pose)
 
 CameraPose PosePanel::pose() const
 {
-    return make_pose(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
+    return CameraPose().make_pose(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
 }
 
 PosePanel::Action PosePanel::draw()
@@ -152,6 +156,9 @@ PosePanel::Action PosePanel::draw()
 
     if (GuiButton(layout.random, random_title))
         return Action::random;
+
+    if (GuiButton(layout.follow, follow_title))
+        return Action::follow;
 
     return Action::none;
 }

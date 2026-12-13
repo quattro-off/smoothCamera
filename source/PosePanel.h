@@ -8,7 +8,7 @@
 
 #include "CameraPose.h"
 
-// Панель поверх 3D-сцены: поля позы камеры и кнопки Apply и Random.
+// Панель поверх 3D-сцены: поля позы камеры и кнопки Apply, Random и Follow.
 struct PosePanel
 {
     enum class Action
@@ -16,6 +16,7 @@ struct PosePanel
         none,
         apply,      // нажата Apply: применить позу из полей
         random,     // нажата Random: показать и применить случайную позу
+        follow,     // нажата Follow: вернуть камеру от позы панели к персонажу
     };
 
     static constexpr std::size_t     field_count = 6;      // x, y, z, yaw, pitch, roll

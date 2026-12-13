@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <random>
 
+#include "Obstacles.h"
 #include "Random.h"
 
 
@@ -103,7 +104,30 @@ void Scene::draw() const
         // Основание единичного конуса на y = -0.5, поэтому центр поднимаем на половину высоты.
         const Vector3 center {item.position.x, item.height * 0.5f, item.position.z};
         const Vector3 scale {item.radius, item.height, item.radius};
-
         DrawModelEx(cone, center, {0.f, 1.f, 0.f}, 0.f, scale, item.color);
     }
+}
+
+double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const
+{
+    double contact = floor_contact(_from, _to, _radius, floor_size);
+
+    // Габаритный ящик отрезка с запасом на сферу: конус вне его проверять не нужно.
+    const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,
+                         std::min(_from[2], _to[2]) - _radius);
+    const osg::Vec3d high(std::max(_from[0], _to[0]) + _radius, std::max(_from[1], _to[1]) + _radius,
+                          std::max(_from[2], _to[2]) + _radius);
+
+    for (const Cone& item : cones)
+    {
+        if (item.position.x + item.radius < low[0] || item.position.x - item.radius > high[0]
+            || item.height < low[1] || item.position.z + item.radius < low[2] || item.position.z - item.radius > high[2])
+            continue;
+
+        // Конус заменён цилиндром от пола до вершины: конус кверху уже, препятствие взято с запасом.
+        const osg::Vec3d axis(item.position.x, 0.0, item.position.z);
+        contact = std::min(contact, cylinder_contact(_from, _to, axis, item.radius, item.height, _radius));
+    }
+
+    return contact;
 }

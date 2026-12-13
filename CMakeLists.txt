@@ -8,6 +8,9 @@ project(SmoothCamera LANGUAGES CXX)
 #       собрана с релизным runtime и конфликтует с /MDd (предупреждение LNK4098).
 # OFF - линковка raylibdll.lib + копирование raylib.dll к exe во всех конфигурациях.
 option(SMOOTHCAMERA_RAYLIB_STATIC "Link static raylib.lib (except Debug) instead of raylib.dll" ON)
+# ON  - строить цель SmoothCamera_tests (Google Test) и регистрировать её в CTest.
+# OFF - только приложение.
+option(SMOOTHCAMERA_BUILD_TESTS "Build the SmoothCamera_tests console target" ON)
 
 
 add_subdirectory(osgMath)
@@ -22,6 +25,65 @@ if(MSVC)
 endif()
 
 
+# --- Решатель камеры -----------------------------------------------------------
+# Библиотека без raylib (ТЗ, 5.1 и А-2 — А-4): математика позы, скалярный решатель,
+# риг камеры и проверка препятствий на простой геометрии. Оси проекта и углы Эйлера
+# берёт из osgMath.
+add_library(CameraSolver STATIC
+    source/PoseMath.cpp
+    source/ScalarTransition.cpp
+    source/CameraRig.cpp
+    source/Obstacles.cpp
+)
+
+target_include_directories(CameraSolver PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
+
+if(MSVC)
+    target_compile_options(CameraSolver PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
+endif()
+
+target_link_libraries(CameraSolver PUBLIC osgMath)
+target_compile_features(CameraSolver PUBLIC cxx_std_23)
+
+
+# --- Тесты ---------------------------------------------------------------------
+if(SMOOTHCAMERA_BUILD_TESTS)
+    enable_testing()
+
+    # Google Test: релиз v1.18.0 скачивается при первой конфигурации и
+    # кёшируется в build/_deps; после чистой сборки сеть нужна один раз.
+    include(FetchContent)
+    set(gtest_force_shared_crt ON CACHE INTERNAL "" FORCE)   # тот же рантайм, что у проекта (/MDd, /MD)
+    set(BUILD_GMOCK OFF CACHE INTERNAL "" FORCE)
+    set(INSTALL_GTEST OFF CACHE INTERNAL "" FORCE)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.18.0.zip
+    )
+    FetchContent_MakeAvailable(googletest)
+
+    # Критерии приёмки ТЗ на механизм перемещения камеры
+    # (docs/camera-transitions-tz-v1.1.md, раздел 9): без окна, по шагам времени.
+    add_executable(SmoothCamera_tests
+        tests/testMain.cpp
+        tests/testScalarTransition.cpp
+        tests/testPoseMath.cpp
+        tests/testCameraRig.cpp
+        tests/testFreeCamera.cpp
+        tests/testPanel.cpp
+        tests/testCollision.cpp
+        tests/testObstacles.cpp
+    )
+
+    target_link_libraries(SmoothCamera_tests PRIVATE CameraSolver GTest::gtest)
+
+    if(MSVC)
+        target_compile_options(SmoothCamera_tests PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
+    endif()
+
+    add_test(NAME SmoothCamera_tests COMMAND SmoothCamera_tests)
+endif()
+
+
 # --- Приложение ----------------------------------------------------------------
 add_executable(SmoothCamera
     source/main.cpp
@@ -30,6 +92,7 @@ add_executable(SmoothCamera
     source/CameraPose.cpp
     source/Character.cpp
     source/PosePanel.cpp
+    source/CameraStatus.cpp
 	source/raygui.cpp
 )
 
@@ -42,9 +105,9 @@ if(MSVC)
     target_compile_options(SmoothCamera PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
 endif()
 
-# Математика osg::Matrixd / osg::Vec3d / osg::Quatd, используемая в source/.
-# Вместе с библиотекой подтягиваются пути к заголовкам <osg/...>.
-target_link_libraries(SmoothCamera PRIVATE osgMath)
+# Решатель камеры: вместе с ним приходят osgMath (osg::Matrixd / osg::Vec3d / osg::Quatd)
+# и пути к заголовкам <osg/...>.
+target_link_libraries(SmoothCamera PRIVATE CameraSolver)
 target_compile_features(SmoothCamera PRIVATE cxx_std_23)
 
 # --- raylib --------------------------------------------------------------------

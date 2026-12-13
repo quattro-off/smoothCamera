@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <vector>
 
+#include <osg/Vec3d>
+
 #include "raylib.h"
 
 // Конус, стоящий на полу. position - центр основания, лежит на полу.
@@ -36,6 +38,11 @@ struct Scene
     Scene& operator=(const Scene&) = delete;
 
     void            draw() const;    // вызывается между BeginMode3D и EndMode3D
+
+    // Проверка препятствий для камеры (годится для CollisionCast): сфера радиуса _radius
+    // идёт по отрезку _from - _to в осях проекта. Возвращается расстояние от _from до первого
+    // касания либо длина отрезка, если касания нет. Препятствия - пол и конусы (Obstacles.h).
+    double          cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const;
 
 private:
 
