@@ -30,13 +30,15 @@ endif()
 # риг камеры и проверка препятствий на простой геометрии. Оси проекта и углы Эйлера
 # берёт из osgMath.
 add_library(CameraSolver STATIC
-    source/PoseMath.cpp
-    source/ScalarTransition.cpp
-    source/CameraRig.cpp
-    source/Obstacles.cpp
+    camera/PoseMath.cpp
+    camera/ScalarTransition.cpp
+    camera/CameraRig.cpp
+    camera/Obstacles.cpp
 )
 
-target_include_directories(CameraSolver PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/source")
+target_include_directories(CameraSolver PUBLIC
+     "${CMAKE_CURRENT_SOURCE_DIR}/camera"
+     "${CMAKE_CURRENT_SOURCE_DIR}/source")
 
 if(MSVC)
     target_compile_options(CameraSolver PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
