@@ -311,6 +311,103 @@ inline void eulerFromQuat(const Quatd& q, double& yaw, double& pitch, double& ro
     roll  = angles.z;
 }
 
+inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double pitch, double roll)
+{
+	Matrixd pos;
+
+	constexpr  double ZERO = {0};
+	constexpr  double ONE  = {1};
+
+    const double sp = osg::equivalent(pitch, ZERO)	? ZERO  : sin(pitch);
+	const double cp = osg::equivalent(pitch, ZERO)	?  ONE  : cos(pitch);
+	const double sy = osg::equivalent(yaw,   ZERO)	? ZERO  : sin(yaw);
+	const double cy = osg::equivalent(yaw,   ZERO)	? ONE   : cos(yaw);
+	const double sr = osg::equivalent(roll,  ZERO)	? ZERO  : sin(roll);
+	const double cr = osg::equivalent(roll,  ZERO)	? ONE   : cos(roll);
+
+    pos(0,0) = cy * cp;
+    pos(1,0) = -cy * sp * cr + sy * sr;
+    pos(2,0) = cy * sp * sr + sy * cr;
+    pos(3,0) = x;
+
+    pos(0,1) = sp;
+    pos(1,1) = cp * cr;
+    pos(2,1) = -cp * sr;
+    pos(3,1) = y;
+
+    pos(0,2) = -sy * cp;
+    pos(1,2) = cy * sr + sy * sp * cr;
+    pos(2,2) = cy * cr - sy * sr * sp;
+    pos(3,2) = z;
+
+    pos(0,3) = 0;
+    pos(1,3) = 0;
+    pos(2,3) = 0;
+    pos(3,3) = 1;
+
+	return pos;
+}
+
+
+inline void eulerFromMatrix(const Matrixd& m, double& yaw, double& pitch, double& roll)
+{
+	constexpr float threshold (0.0001f);
+	float temp = sqrt(m(0,0)*m(0,0) + m(0,2)*m(0,2));
+	if(temp < threshold)
+	   temp = threshold;
+
+	yaw   = atan2(-m(0,2), m(0,0));
+	pitch = atan  (m(0,1) / temp);
+	roll  = atan2(-m(2,1), m(1,1));
+}
+
+inline Vec3d eulerFromMatrix(const Matrixd& m)
+{
+	constexpr float threshold (0.0001f);
+	float temp = sqrt(m(0,0)*m(0,0) + m(0,2)*m(0,2));
+	if(temp < threshold)
+	   temp = threshold;
+
+    Vec3d angles;
+	angles.x = atan2(-m(0,2), m(0,0));
+	angles.y = atan  (m(0,1) / temp);
+	angles.z = atan2(-m(2,1), m(1,1));
+    return angles;
+}
+
+inline Vec3d eulerFromMatrixDeg(const Matrixd& pose, const Vec3d& _previous)
+{
+    constexpr double    singular_zone = 2e-6;
+    const Matrixd matrix = pose;
+
+    // Первая строка - ось «вперёд»: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw)).
+    const double sin_pitch = std::clamp(matrix(0, 1), -1.0, 1.0);
+    const double cos_pitch = std::sqrt(std::max(0.0, 1.0 - sin_pitch * sin_pitch));
+
+    if (cos_pitch < singular_zone)
+    {
+        const bool top = sin_pitch >= 0.0;
+
+        // Величина, определённая на полюсе, читается из осей «вверх» (строка 1) и «вправо» (строка 2):
+        // yaw - roll при +90, yaw + roll при -90.
+        const double sum = top ? RadiansToDegrees(std::atan2(-matrix(2, 0) - matrix(1, 2), matrix(2, 2) - matrix(1, 0)))
+                               : RadiansToDegrees(std::atan2(matrix(1, 2), matrix(1, 0)));
+        const double yaw = _previous[0];
+
+        return {yaw, top ? 90.0 : -90.0, top ? yaw - sum : sum - yaw};
+    }
+
+    // Вне области представление единственно: каждый угол разворачивается к ближайшему прежнему.
+    Vec3d angles;
+    eulerFromMatrix(pose, angles.x, angles.y, angles.z);
+
+    for (int i = 0; i < 3; ++i)
+        angles[i] -= 360.0 * std::round((angles[i] - _previous[i]) / 360.0);
+
+    return angles;
+}
+
+
 /* Vector output to a stream. */
 inline std::ostream& operator<<(std::ostream& os, const Vec3d& v)
 {

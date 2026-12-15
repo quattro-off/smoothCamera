@@ -1,12 +1,13 @@
 #ifndef POSE_PANEL__H_
 #define POSE_PANEL__H_
 
+#include <osg/Matrixd>
 #include <array>
 #include <cstddef>
 
 #include "raylib.h"
 
-#include "CameraPose.h"
+
 
 // Панель поверх 3D-сцены: поля позы камеры и кнопки Apply, Random и Follow.
 struct PosePanel
@@ -21,8 +22,8 @@ struct PosePanel
 
     static constexpr std::size_t     field_count = 6;      // x, y, z, yaw, pitch, roll
 
-    void            set_pose(const CameraPose& _pose);
-    CameraPose      pose() const;
+    void            set_pose(const osg::Matrixd& _pose);
+    osg::Matrixd    pose() const;
 
     Action          draw();     // вызывается между BeginDrawing и EndDrawing после EndMode3D
 

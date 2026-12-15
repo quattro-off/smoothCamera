@@ -19,7 +19,7 @@ namespace
     constexpr std::size_t     kChannels = PanelTransitionState::channel_count;
 
     // Поза панели, до которой камера едет из третьего вида заметное время.
-    const osg::Matrixd kPanelPose = test::makePose(4.0, 3.0, -2.0, 120.0, 20.0, -15.0).pose;
+    const osg::Matrixd kPanelPose = test::makePose(4.0, 3.0, -2.0, 120.0, 20.0, -15.0);
 }
 
 // Ориентация (ТЗ, 5.7): для 1000 случайных пар поз (yaw и roll ±180°, pitch ±89°) в переходе позы каждый
@@ -39,7 +39,7 @@ TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
         const auto pose = [&](const osg::Vec3d& _position)
             {
                 return test::makePose(_position[0], _position[1], _position[2], pick(rng, -180.0, 180.0),
-                                      pick(rng, -89.0, 89.0), level ? 0.0 : pick(rng, -180.0, 180.0)).pose;
+                                      pick(rng, -89.0, 89.0), level ? 0.0 : pick(rng, -180.0, 180.0));
             };
 
         // Путь не короче 12 м задаёт поездке наибольшую длительность 3 с: середина - ровно 90 кадров.
@@ -112,7 +112,7 @@ TEST(Panel, EntryCarriesCameraVelocity)
     const double step = 1.0 / 60.0;
     const auto walking_head = [step](int _frame)
         {
-            return test::makePose(1.4 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+            return test::makePose(1.4 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0);
         };
 
     test::Stand stand;
@@ -150,9 +150,9 @@ TEST(Panel, EntryCarriesCameraVelocity)
 TEST(Panel, NewTargetMidRideKeepsVelocities)
 {
     const double step = 1.0 / 60.0;
-    const osg::Matrixd first = test::makePose(0.0, 2.0, 0.0, 0.0, 0.0, 0.0).pose;
-    const osg::Matrixd second = test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0).pose;
-    const osg::Matrixd third = test::makePose(14.0, 3.0, -13.0, -60.0, -20.0, 30.0).pose;
+    const osg::Matrixd first = test::makePose(0.0, 2.0, 0.0, 0.0, 0.0, 0.0);
+    const osg::Matrixd second = test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0);
+    const osg::Matrixd third = test::makePose(14.0, 3.0, -13.0, -60.0, -20.0, 30.0);
 
     test::Stand stand;
     stand.settle(test::kHead, step);
@@ -234,7 +234,7 @@ TEST(Panel, ReturnEndsAtCharacterPose)
 TEST(Panel, ReturnToMovingCharacter)
 {
     const double step = 1.0 / 60.0;
-    const osg::Matrixd start = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+    const osg::Matrixd start = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0);
 
     struct Motion
     {
@@ -243,9 +243,9 @@ TEST(Panel, ReturnToMovingCharacter)
     };
 
     const Motion motions[] = {
-        {"walking 1.4 m/s", [](double _t) { return test::makePose(1.4 * _t, 1.6, 0.0, 0.0, 0.0, 0.0).pose; }},
-        {"walking 5 m/s", [](double _t) { return test::makePose(5.0 * _t, 1.6, 0.0, 0.0, 0.0, 0.0).pose; }},
-        {"turning 90 deg/s", [](double _t) { return test::makePose(0.0, 1.6, 0.0, 90.0 * _t, 0.0, 0.0).pose; }},
+        {"walking 1.4 m/s", [](double _t) { return test::makePose(1.4 * _t, 1.6, 0.0, 0.0, 0.0, 0.0); }},
+        {"walking 5 m/s", [](double _t) { return test::makePose(5.0 * _t, 1.6, 0.0, 0.0, 0.0, 0.0); }},
+        {"turning 90 deg/s", [](double _t) { return test::makePose(0.0, 1.6, 0.0, 90.0 * _t, 0.0, 0.0); }},
     };
 
     for (const Motion& motion : motions)
@@ -322,7 +322,7 @@ TEST(Panel, ZeroRemainingPathBrakes)
 
     test::Stand stand(config);
     stand.settle(test::kHead, step);
-    stand.rig().set_panel_target(test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0).pose, 45.0);
+    stand.rig().set_panel_target(test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0), 45.0);
     for (int frame = 0; frame < 45; ++frame)
         stand.step(test::kHead, step);                       // 0,75 с поездки
 

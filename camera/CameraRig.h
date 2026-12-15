@@ -11,7 +11,7 @@
 #include <osg/Matrixd>
 #include <osg/Vec3d>
 
-#include "PoseMath.h"
+#include "mathCompat.h"
 #include "ScalarTransition.h"
 
 // Проверка препятствий: сфера радиуса _radius идёт от точки _from к точке _to.
@@ -94,6 +94,11 @@ struct CameraConfig
 // От игры, каждый кадр.
 struct CameraInput
 {
+    CameraInput() = default;
+    CameraInput(const osg::Matrixd& _pose) : eyes(_pose) {}
+    CameraInput(const osg::Matrixd& _pose, CollisionCast&& _cast) : eyes(_pose), cast(std::move(_cast)) {}
+    CameraInput(const osg::Matrixf& _pose) : eyes(_pose) {}
+
     osg::Matrixd    eyes;                   // поза головы: перенос - точка глаз, строки 0-2 - вперёд, вверх, вправо
     double          view_target = 1.0;      // 0 - первый вид, 1 - третий вид, 2 - свободная камера
     double          aim_target = 0.0;       // от 0 до 1
@@ -101,7 +106,7 @@ struct CameraInput
     double          free_pitch_delta = 0.0; // свободная камера: приращение наклона за кадр, рад
     double          free_distance_delta = 0.0;  // свободная камера: приращение расстояния за кадр, м
     CollisionCast   cast;                   // проверка препятствий; пустая - препятствий нет
-    double          dt = 0.0;               // шаг времени, с
+    double          dt = 0.02;              // шаг времени, с
 };
 
 // Результат кадра, до наложения эффектов.

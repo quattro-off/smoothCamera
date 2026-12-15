@@ -32,7 +32,7 @@ namespace
 
         osg::Vec3d previous(0.0, 0.0, 0.0);
         osg::Vec3d previous_plain(0.0, 0.0, 0.0);
-        osg::Matrixd last = test::makePose(0.0, 0.0, 0.0, 0.0, _start, 0.0).pose;
+        osg::Matrixd last = test::makePose(0.0, 0.0, 0.0, 0.0, _start, 0.0);
         bool inside = false;
         PolePath result {0.0, 0.0, 0.0, 0.0, 0};
 
@@ -40,7 +40,7 @@ namespace
         {
             const double t = double(frame) / double(_frames);
             const double pitch = _start + (90.0 - _start) * (1.0 - std::abs(2.0 * t - 1.0));
-            const osg::Matrixd matrix = test::makePose(0.0, 0.0, 0.0, 20.0 * t, pitch, -10.0 * t).pose;
+            const osg::Matrixd matrix = test::makePose(0.0, 0.0, 0.0, 20.0 * t, pitch, -10.0 * t);
             const osg::Vec3d angles = test::anglesOf(matrix, previous);
             const osg::Vec3d plain = test::anglesOf(matrix);
             const bool now_inside = std::abs(std::cos(pitch * test::kDeg)) < zone;
@@ -76,7 +76,7 @@ TEST(PoseMath, AnglesRoundTrip)
         const double pitch = pick(rng, -89.0, 89.0);
         const double roll = pick(rng, -180.0, 180.0);
 
-        const osg::Vec3d angles = test::anglesOf(test::makePose(1.0, 2.0, 3.0, yaw, pitch, roll).pose);
+        const osg::Vec3d angles = test::anglesOf(test::makePose(1.0, 2.0, 3.0, yaw, pitch, roll));
 
         ASSERT_GE(angles[0], -180.0);
         ASSERT_LE(angles[0], 180.0);
@@ -108,9 +108,9 @@ TEST(PoseMath, ContinuousAnglesRestoreMatrix)
         if (kind == 2)
             pitch = sample % 2 == 0 ? 90.0 : -90.0;
 
-        const osg::Matrixd matrix = test::makePose(0.0, 0.0, 0.0, yaw, pitch, roll).pose;
+        const osg::Matrixd matrix = test::makePose(0.0, 0.0, 0.0, yaw, pitch, roll);
         const osg::Vec3d angles = test::anglesOf(matrix, osg::Vec3d(0.0, 0.0, 0.0));
-        const osg::Matrixd restored = test::makePose(0.0, 0.0, 0.0, angles[0], angles[1], angles[2]).pose;
+        const osg::Matrixd restored = test::makePose(0.0, 0.0, 0.0, angles[0], angles[1], angles[2]);
 
         const double error = test::rotationDifference(matrix, restored);
         const double cosine = std::abs(std::cos(pitch * test::kDeg));
@@ -180,7 +180,7 @@ TEST(PoseMath, ContinuousAnglesAreUnwrapped)
     for (int frame = 1; frame <= 60; ++frame)
     {
         const double yaw = 179.0 + 3.0 * double(frame);           // через 180° и дальше, до 359°
-        const osg::Vec3d angles = test::anglesOf(test::makePose(0.0, 0.0, 0.0, yaw, 0.0, 0.0).pose, previous);
+        const osg::Vec3d angles = test::anglesOf(test::makePose(0.0, 0.0, 0.0, yaw, 0.0, 0.0), previous);
 
         worst = std::max(worst, (angles - previous).length());
         previous = angles;
@@ -198,12 +198,12 @@ TEST(PoseMath, AnglesInsideZoneHoldYaw)
     {
         SCOPED_TRACE(std::format("pole {}", sign * 90.0));
 
-        const osg::Matrixd pole = test::makePose(0.0, 0.0, 0.0, 30.0, sign * 90.0, 0.0).pose;
+        const osg::Matrixd pole = test::makePose(0.0, 0.0, 0.0, 30.0, sign * 90.0, 0.0);
         const osg::Vec3d angles = test::anglesOf(pole, osg::Vec3d(30.0, sign * 89.9, 5.0));
 
         EXPECT_NEAR(angles[1], sign * 90.0, 1e-12);
         EXPECT_NEAR(angles[0], 30.0, 1e-12);
-        EXPECT_LE(test::rotationDifference(test::makePose(0.0, 0.0, 0.0, angles[0], angles[1], angles[2]).pose, pole), 1e-12);
+        EXPECT_LE(test::rotationDifference(test::makePose(0.0, 0.0, 0.0, angles[0], angles[1], angles[2]), pole), 1e-12);
 
         const osg::Vec3d zero = test::anglesOf(pole, osg::Vec3d(0.0, 0.0, 0.0));
         EXPECT_NEAR(zero[0], 0.0, 1e-12);

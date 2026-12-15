@@ -1,5 +1,7 @@
 #include "PosePanel.h"
 #include "CameraPose.h"
+#include "mathCompat.h"
+
 
 #include <cmath>
 #include <format>
@@ -100,10 +102,12 @@ void draw_group(const Rectangle& _bounds, const char* _title)
 }
 
 
-void PosePanel::set_pose(const CameraPose& _pose)
+void PosePanel::set_pose(const osg::Matrixd& _pose)
 {
-    const osg::Vec3d position = _pose.pose_position();
-    const osg::Vec3d angles = _pose.pose_angles();
+    const osg::Vec3d position = _pose.getTrans();
+    osg::Vec3d angles;
+    osg::eulerFromMatrix(_pose, angles.x, angles.y, angles.z);
+
     const std::array<float, field_count> values {float(position[0]), float(position[1]), float(position[2])
                                                 , float(angles[0]), float(angles[1]), float(angles[2])};
 
@@ -119,9 +123,9 @@ void PosePanel::set_pose(const CameraPose& _pose)
     active_field = -1;
 }
 
-CameraPose PosePanel::pose() const
+osg::Matrixd PosePanel::pose() const
 {
-    return CameraPose().make_pose(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
+    return osg::matrixFromEuler(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
 }
 
 PosePanel::Action PosePanel::draw()

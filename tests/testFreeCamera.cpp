@@ -461,9 +461,9 @@ TEST(FreeCamera, YawTakesShortestWayAndStaysUnwrapped)
 TEST(FreeCamera, LookCrossing180DoesNotBreakPose)
 {
     const double step = 1.0 / 60.0;
-    const osg::Matrixd before_turn = test::makePose(0.0, 1.6, 0.0, 179.95, 0.0, 0.0).pose;
-    const osg::Matrixd after_turn_wrapped = test::makePose(0.0, 1.6, 0.0, -179.95, 0.0, 0.0).pose;     // через 180°
-    const osg::Matrixd after_turn_plain = test::makePose(0.0, 1.6, 0.0, 180.05, 0.0, 0.0).pose;         // без перехода
+    const osg::Matrixd before_turn = test::makePose(0.0, 1.6, 0.0, 179.95, 0.0, 0.0);
+    const osg::Matrixd after_turn_wrapped = test::makePose(0.0, 1.6, 0.0, -179.95, 0.0, 0.0);     // через 180°
+    const osg::Matrixd after_turn_plain = test::makePose(0.0, 1.6, 0.0, 180.05, 0.0, 0.0);         // без перехода
 
     test::Stand crossing;
     test::Stand plain;

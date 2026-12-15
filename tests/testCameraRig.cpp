@@ -44,7 +44,7 @@ namespace
     }
 
     // Поза панели, до которой камера едет из третьего вида заметное время.
-    const osg::Matrixd kPanelTarget = test::makePose(4.0, 3.0, -2.0, 120.0, 20.0, -15.0).pose;
+    const osg::Matrixd kPanelTarget = test::makePose(4.0, 3.0, -2.0, 120.0, 20.0, -15.0);
 
     // Ситуация для снимка: prepare доводит стенд до момента снимка, input даёт вход кадра продолжения.
     struct Situation
@@ -61,11 +61,11 @@ namespace
         const osg::Matrixd head = test::kHead;
         const auto walking_head = [_step](int _frame)
             {
-                return test::makePose(1.4 * _step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+                return test::makePose(1.4 * _step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0);
             };
         const auto against_wall = [_wall, _step]()
             {
-                CameraInput input = test::makeInput(test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0).pose, _step);
+                CameraInput input = test::makeInput(test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0), _step);
                 input.cast = test::castOf(*_wall);
                 return input;
             };
@@ -296,7 +296,7 @@ TEST(Following, DoesNotDependOnFrameRate)
         const auto head_at = [&path](double _t)
             {
                 const osg::Vec3d at = path.at(_t);
-                return test::makePose(at[0], at[1], at[2], 0.0, 0.0, 0.0).pose;
+                return test::makePose(at[0], at[1], at[2], 0.0, 0.0, 0.0);
             };
 
         for (const int fps : {30, 144})
@@ -620,7 +620,7 @@ TEST(FirstPerson, PoseIsTheLook)
         // Прицел включается и выключается - позу это не меняет.
         const double aim = (frame / 40) % 2 == 0 ? 1.0 : 0.0;
         const osg::Matrixd look = test::makePose(pick(rng, -50.0, 50.0), pick(rng, 0.5, 5.0), pick(rng, -50.0, 50.0),
-                                            pick(rng, -180.0, 180.0), pick(rng, -89.9, 89.9), pick(rng, -180.0, 180.0)).pose;
+                                            pick(rng, -180.0, 180.0), pick(rng, -89.9, 89.9), pick(rng, -180.0, 180.0));
         const test::Step s = stand.step(look, pick(rng, 1.0 / 144.0, 0.1), 0.0, aim);
 
         ASSERT_TRUE(test::finiteOutput(s.output));
@@ -632,7 +632,7 @@ TEST(FirstPerson, PoseIsTheLook)
 TEST(FirstPerson, AimChangesOnlyFovAndSensitivity)
 {
     const double step = 1.0 / 60.0;
-    const osg::Matrixd look = test::makePose(1.0, 1.6, -2.0, 70.0, 15.0, 0.0).pose;
+    const osg::Matrixd look = test::makePose(1.0, 1.6, -2.0, 70.0, 15.0, 0.0);
 
     test::Stand stand;
     stand.settle(look, step, 0.0, 0.0);
@@ -826,14 +826,14 @@ TEST(Following, TurnInPlaceKeepsDistance)
     const double step = 1.0 / 60.0;
 
     test::Stand stand;
-    CameraInput input = test::makeInput(test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0).pose, step);
+    CameraInput input = test::makeInput(test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0), step);
     const test::Step first = stand.step(input);
     const double distance = (first.output.pose.getTrans() - input.eyes.getTrans()).length();
 
     double worst = 0.0;
     for (int frame = 1; frame <= 60; ++frame)
     {
-        input.eyes = test::makePose(0.0, 1.6, 0.0, 3.0 * double(frame), 0.0, 0.0).pose;     // 180° за 60 кадров
+        input.eyes = test::makePose(0.0, 1.6, 0.0, 3.0 * double(frame), 0.0, 0.0);     // 180° за 60 кадров
         const test::Step s = stand.step(input);
 
         worst = std::max(worst, std::abs((s.output.pose.getTrans() - input.eyes.getTrans()).length() - distance));
@@ -851,7 +851,7 @@ TEST(Following, LagBehindMovingCharacter)
     const double omega = 1.6783469900166605 / config.follow_position_halflife;
     const auto head_at = [step](int _frame)
         {
-            return test::makePose(5.0 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+            return test::makePose(5.0 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0);
         };
 
     test::Stand stand;
@@ -888,7 +888,7 @@ TEST(Following, Halflife)
     const CameraConfig config;
     const double step = 1.0 / 60.0;
     const int frames = int(std::lround(config.follow_position_halflife / step));     // кадров в одном полураспаде
-    const osg::Matrixd head = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+    const osg::Matrixd head = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0);
     const osg::Vec3d eyes = head.getTrans();
 
     test::Stand stand;
@@ -1021,7 +1021,7 @@ TEST(TimeStep, InvalidStepIsRejected)
 TEST(Snapshot, SameInputsGiveSameOutputs)
 {
     std::mt19937_64 rng(15);
-    const osg::Matrixd head = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+    const osg::Matrixd head = test::makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0);
 
     // Цели меняются в случайные кадры, шаг времени - тоже.
     struct Frame
@@ -1167,7 +1167,7 @@ TEST(Snapshot, OtherVersionIsRejected)
 TEST(Teleport, ResetsMotionAndKeepsGoals)
 {
     const double step = 1.0 / 60.0;
-    const osg::Matrixd elsewhere = test::makePose(6.0, 1.6, -4.0, 140.0, 25.0, 0.0).pose;
+    const osg::Matrixd elsewhere = test::makePose(6.0, 1.6, -4.0, 140.0, 25.0, 0.0);
     const osg::Vec3d eyes = elsewhere.getTrans();
     const CameraConfig config;
 
@@ -1194,7 +1194,7 @@ TEST(Teleport, ResetsMotionAndKeepsGoals)
         stand.settle(test::kHead, step);
 
         if (scenario.panel)
-            stand.rig().set_panel_target(test::makePose(5.0, 4.0, 5.0, 40.0, -30.0, 10.0).pose, 50.0);
+            stand.rig().set_panel_target(test::makePose(5.0, 4.0, 5.0, 40.0, -30.0, 10.0), 50.0);
         else
             stand.step(test::kHead, step, scenario.view, scenario.aim);     // цель принята
 
@@ -1643,7 +1643,7 @@ TEST(Moving, FlagFollowsActiveSegmentsOnly)
     const double step = 1.0 / 60.0;
     const auto walking_head = [step](int _frame)
         {
-            return test::makePose(1.4 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+            return test::makePose(1.4 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0);
         };
 
     // Персонаж идёт, камера следует с запаздыванием.
@@ -1654,7 +1654,7 @@ TEST(Moving, FlagFollowsActiveSegmentsOnly)
 
     // Препятствие возникло и исчезло: вынос укорачивается и возвращается.
     test::Wall wall;
-    CameraInput walled = test::makeInput(test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0).pose, step);
+    CameraInput walled = test::makeInput(test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0), step);
     walled.cast = test::castOf(wall);
 
     test::Stand blocked;

@@ -9,6 +9,7 @@
 #include "raylib.h"
 
 #include "CameraPose.h"
+#include "mathCompat.h"
 #include "Scene.h"
 
 
@@ -188,8 +189,8 @@ osg::Matrixd Character::head() const
 {
     // Точка глаз - на оси тела над точкой стояния: поворот корпуса её не смещает.
     // Взгляд не следует за корпусом: камера вращается вокруг персонажа, а не поворачивается с ним.
-    return CameraPose().make_pose(position[0], position[1] + eye_height, position[2]
-                                 , head_yaw * deg_in_rad, head_pitch * deg_in_rad, 0.0).pose;
+    return osg::matrixFromEuler(position[0], position[1] + eye_height, position[2]
+                                 , head_yaw * deg_in_rad, head_pitch * deg_in_rad, 0.0);
 }
 
 void Character::draw() const

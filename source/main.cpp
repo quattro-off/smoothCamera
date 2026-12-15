@@ -130,7 +130,7 @@ void run()
     CameraOutput output = rig.update(input);
 
     // Поля панели показывают позу, где камера стоит: Apply без правки полей ничего не меняет.
-    panel.set_pose(CameraPose(output.pose));
+    panel.set_pose(output.pose);
 
     double view = third_person;
 
@@ -174,7 +174,7 @@ void run()
 
         output = rig.update(input);
 
-        BeginMode3D(make_camera(CameraPose(output.pose), output.fovy));
+        BeginMode3D(make_camera(output.pose, output.fovy));
         scene.draw();
 
         // В первом виде камера в голове: тело скрыто.
@@ -189,16 +189,16 @@ void run()
             {
                 // Поза из полей - цель поездки режима панели. Поля показывают значения,
                 // с которыми камера реально поехала.
-                const CameraPose target = limit_pose(panel.pose());
-                panel.set_pose(target);
-                rig.set_panel_target(target.pose, camera_fovy);
+                const auto target_pose = limit_pose(panel.pose());
+                panel.set_pose(target_pose);
+                rig.set_panel_target(target_pose, camera_fovy);
                 break;
             }
 
             case PosePanel::Action::random:
                 // Поля заполняются случайной позой: камера едет к тем же значениям, что показаны в полях.
                 panel.set_pose(random_pose(rng));
-                rig.set_panel_target(limit_pose(panel.pose()).pose, camera_fovy);
+                rig.set_panel_target(limit_pose(panel.pose()), camera_fovy);
                 break;
 
             case PosePanel::Action::follow:

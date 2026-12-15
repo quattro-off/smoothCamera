@@ -10,7 +10,7 @@
 namespace
 {
     // Персонаж стоит в начале координат лицом к -X: камера третьего вида уходит за спину, к +X.
-    const osg::Matrixd kBackToWall = test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0).pose;
+    const osg::Matrixd kBackToWall = test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0);
 }
 
 // Переход третий вид -> первый вид с дугой по умолчанию: флаг скрытия включается при view = 0,11, когда
@@ -192,7 +192,7 @@ TEST(Walls, WalkingBackwardsKeepsClearance)
     {
         // Спиной к стене: персонаж смещается к +X со скоростью шага, пока не упрётся в неё.
         const double x = std::min(1.4 * step * double(frame), wall.x - 0.05);
-        const osg::Matrixd head = test::makePose(x, 1.6, 0.0, 180.0, 0.0, 0.0).pose;
+        const osg::Matrixd head = test::makePose(x, 1.6, 0.0, 180.0, 0.0, 0.0);
         CameraInput input = test::makeInput(head, step);
         input.cast = test::castOf(wall);
 

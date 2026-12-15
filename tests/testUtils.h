@@ -3,8 +3,8 @@
 // Общие помощники тестов: стенд рига камеры и сравнение поз, состояний и выходов.
 
 #include "CameraRig.h"
-#include "PoseMath.h"
 #include "ScalarTransition.h"
+#include "mathCompat.h"
 
 #include <gtest/gtest.h>
 
@@ -45,32 +45,30 @@ namespace test
         channel_tan
     };
 
-    // Поза по положению (м) и углам Эйлера (градусы) - запись проекта: CameraPose().make_pose(...).
-    inline CameraPose makePose(double _x, double _y, double _z, double _yaw, double _pitch, double _roll)
+    // Поза по положению (м) и углам Эйлера (градусы) - запись проекта: osg::Matrixd().make_pose(...).
+    inline osg::Matrixd makePose(double _x, double _y, double _z, double _yaw, double _pitch, double _roll)
     {
-        CameraPose made;
-        made.make_pose(_x, _y, _z, _yaw, _pitch, _roll);
-        return made;
+        return osg::matrixFromEuler(_x, _y, _z, _yaw, _pitch, _roll);
     }
 
     // Углы Эйлера позы, градусы: обычное разложение и непрерывное относительно _previous.
-    inline osg::Vec3d anglesOf(const CameraPose& _pose)
+    inline osg::Vec3d anglesOf(const osg::Matrixd& _pose)
     {
-        return _pose.pose_angles();
+        return osg::eulerFromMatrix(_pose);
     }
 
-    inline osg::Vec3d anglesOf(CameraPose _pose, const osg::Vec3d& _previous)
+    inline osg::Vec3d anglesOf(osg::Matrixd _pose, const osg::Vec3d& _previous)
     {
-        return _pose.pose_angles(_previous);
+        return osg::eulerFromMatrixDeg(_pose,_previous);
     }
 
     // Голова стоящего персонажа: точка глаз на высоте 1,6 м, взгляд вправо и вниз, чтобы оси камеры
     // не совпадали с осями мира.
-    inline const osg::Matrixd kHead = makePose(0.0, 1.6, 0.0, 20.0, -10.0, 0.0).pose;
+    inline const osg::Matrixd kHead = makePose(0.0, 1.6, 0.0, 20.0, -10.0, 0.0);
 
     // Голова с горизонтальным взглядом вдоль +X: для проверок, у которых контрольные значения ТЗ
     // посчитаны именно для такого взгляда.
-    inline const osg::Matrixd kLevelHead = makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0).pose;
+    inline const osg::Matrixd kLevelHead = makePose(0.0, 1.6, 0.0, 0.0, 0.0, 0.0);
 
     // Состояние камеры: вид и прицел.
     struct ViewState

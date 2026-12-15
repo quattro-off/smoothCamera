@@ -1,4 +1,5 @@
 #include "CameraPose.h"
+#include "mathCompat.h"
 
 #include <algorithm>
 #include <cmath>
@@ -40,9 +41,9 @@ Vector3 to_raylib(const osg::Vec3d& _v)
     return {float(_v[2]), float(_v[1]), float(-_v[0])};
 }
 
-Camera3D make_camera(const CameraPose& _pose, double _fovy)
+Camera3D make_camera(const osg::Matrixd& _pose, double _fovy)
 {
-    const osg::Matrixd& matrix = _pose.pose;
+    const osg::Matrixd& matrix = _pose;
 
     // Оси камеры в осях проекта: строки матрицы поворота и перенос.
     const osg::Vec3d forward(matrix(0, 0), matrix(0, 1), matrix(0, 2));
@@ -59,20 +60,20 @@ Camera3D make_camera(const CameraPose& _pose, double _fovy)
     return camera;
 }
 
-CameraPose limit_pose(const CameraPose& _pose)
+osg::Matrixd limit_pose(const osg::Matrixd& _pose)
 {
-    CameraPose pose = _pose;
+    osg::Matrixd pose = _pose;
 
-    osg::Vec3d position = pose.pose_position();
+    osg::Vec3d position = pose.getTrans();
     position[0] = std::clamp(position[0], -half_floor, half_floor);
     position[1] = std::clamp(position[1], min_height, max_height);
     position[2] = std::clamp(position[2], -half_floor, half_floor);
-    pose.pose.setTrans(position);
+    pose.setTrans(position);
 
     return pose;
 }
 
-CameraPose random_pose(std::mt19937& _rng)
+osg::Matrixd random_pose(std::mt19937& _rng)
 {
     const float limit = float(half_floor - position_margin);
 
@@ -89,7 +90,7 @@ CameraPose random_pose(std::mt19937& _rng)
     const float pitch = rad_to_deg(std::atan2(dy, std::hypot(dx, dz)));
     const float roll = random_float(_rng, -float(max_roll), float(max_roll));
 
-    CameraPose pos;
-    return pos.make_pose(x, y, z, yaw, pitch, roll);
+
+    return osg::matrixFromEuler(x, y, z, yaw, pitch, roll);
 
 }

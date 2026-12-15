@@ -30,7 +30,6 @@ endif()
 # риг камеры и проверка препятствий на простой геометрии. Оси проекта и углы Эйлера
 # берёт из osgMath.
 add_library(CameraSolver STATIC
-    camera/PoseMath.cpp
     camera/ScalarTransition.cpp
     camera/CameraRig.cpp
     camera/Obstacles.cpp
@@ -89,7 +88,6 @@ endif()
 # --- Приложение ----------------------------------------------------------------
 add_executable(SmoothCamera
     source/main.cpp
-    source/LerpPosition.cpp
     source/Scene.cpp
     source/CameraPose.cpp
     source/Character.cpp

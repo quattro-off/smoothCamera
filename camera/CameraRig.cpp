@@ -1,4 +1,5 @@
 #include "CameraRig.h"
+#include "mathCompat.h"
 
 #include <algorithm>
 #include <array>
@@ -311,8 +312,8 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
 
         placement.position = led + node_world * (1.0 - part) - direction * length;
         placement.angles = osg::Vec3d(yaw, pitch, _look[2] * (1.0 - part));
-        placement.pose = CameraPose().make_pose(0.0, 0.0, 0.0,
-                                   placement.angles[0] * deg_in_rad, placement.angles[1] * deg_in_rad, placement.angles[2] * deg_in_rad).pose;
+        placement.pose = osg::matrixFromEuler(0.0, 0.0, 0.0,
+                                   placement.angles[0] * deg_in_rad, placement.angles[1] * deg_in_rad, placement.angles[2] * deg_in_rad);
     }
 
     placement.pose.setTrans(placement.position);
@@ -723,8 +724,8 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
             const ScalarTransitionState* const channel = _state.panel.channels.data();
             const osg::Vec3d orientation(channel[channel_yaw].value, channel[channel_pitch].value, channel[channel_roll].value);
 
-            output.pose = CameraPose().make_pose(channel[channel_x].value, channel[channel_y].value, channel[channel_z].value,
-                                    orientation[0] * deg_in_rad, orientation[1] * deg_in_rad, orientation[2] * deg_in_rad).pose;
+            output.pose = osg::matrixFromEuler(channel[channel_x].value, channel[channel_y].value, channel[channel_z].value,
+                                    orientation[0] * deg_in_rad, orientation[1] * deg_in_rad, orientation[2] * deg_in_rad);
             output.fovy = fov_from_tangent(channel[channel_tan].value);
             output.sensitivity = 1.0;
             _tan_half_fov = channel[channel_tan].value;
@@ -915,7 +916,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
     const bool changes = dt > 0.0;
 
     // Углы взгляда - непрерывным разложением позы головы относительно углов предыдущего кадра.
-    const osg::Vec3d look_degrees = CameraPose(_input.eyes).pose_angles(state.previous_pose_angles);
+    const osg::Vec3d look_degrees = osg::eulerFromMatrixDeg(_input.eyes, state.previous_pose_angles);
     const osg::Vec3d look(look_degrees * rad_in_deg);
 
     if (changes)
@@ -983,7 +984,7 @@ void CameraRig::set_panel_target(const osg::Matrixd& _pose, double _fovy)
 
     // Углы цели - непрерывным разложением, ближайшие к начальным: разница рыскания - по кратчайшей стороне.
     const osg::Vec3d start_degrees(from[channel_yaw] * deg_in_rad, from[channel_pitch] * deg_in_rad, from[channel_roll] * deg_in_rad);
-    const osg::Vec3d target_degrees = CameraPose(_pose).pose_angles(start_degrees);
+    const osg::Vec3d target_degrees = osg::eulerFromMatrixDeg(_pose, start_degrees);
 
     const Channels to = pose_values(_pose, target_degrees * rad_in_deg, std::tan(_fovy * 0.5 * rad_in_deg));
 
@@ -1049,7 +1050,7 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
     state.follow_spring = SpringState{eyes, osg::Vec3d(), eyes};
     state.spring_started = true;
     state.last_eyes = _eyes;
-    state.previous_pose_angles = CameraPose(_eyes).pose_angles(state.previous_pose_angles);
+    state.previous_pose_angles = osg::eulerFromMatrixDeg(_eyes, state.previous_pose_angles);
 
     // Вывод строится из сохранённых целей и новой позы головы. Предел выноса сбрасывается в желаемую длину
     // текущего вида: сама проверка препятствий выполняется в следующем update().
@@ -1107,7 +1108,7 @@ std::expected<void, RestoreError> CameraRig::restore(const CameraState& _state)
     // Сегменты не пересчитываются и скорости не обнуляются: выход пересобирается из восстановленного состояния.
     state_ = _state;
 
-    const osg::Vec3d look_degrees = CameraPose(state_.last_eyes).pose_angles(state_.previous_pose_angles);
+    const osg::Vec3d look_degrees = osg::eulerFromMatrixDeg(state_.last_eyes, state_.previous_pose_angles);
     osg::Vec3d angles;
     double tan_half_fov = 0.0;
     output_ = evaluate(state_, config_, state_.last_eyes, look_degrees * rad_in_deg, 0.0, CollisionCast(), false, angles, tan_half_fov);
