@@ -1,6 +1,7 @@
 #include "Scene.h"
 
 #include <algorithm>
+#include <numbers>
 #include <random>
 
 #include "Obstacles.h"
@@ -10,8 +11,8 @@
 namespace
 {
 
-constexpr int       cone_slices = 64;
-constexpr float     cone_gap = 0.2f;         // m, минимальное расстояние между основаниями
+constexpr float     box_gap = 0.2f;          // m, минимальное расстояние между основаниями
+constexpr float     sqrt2 = std::numbers::sqrt2_v<float>;  // квадрат основания вписан в круг этого радиуса
 constexpr int       max_attempts = 100;      // попыток найти свободное место на полу
 
 constexpr float     grid_y = 0.002f;         // сетка приподнята над полом, чтобы не мигать на нём (z-fighting)
@@ -31,35 +32,40 @@ Color random_color(std::mt19937& _rng)
 }
 
 
-std::vector<Cone> generate_cones(std::uint32_t _seed)
+std::vector<Box> generate_boxes(std::uint32_t _seed)
 {
     std::mt19937 rng(_seed);
 
-    const std::size_t count = std::uniform_int_distribution<std::size_t>(Scene::min_cones, Scene::max_cones)(rng);
+    const std::size_t count = std::uniform_int_distribution<std::size_t>(Scene::min_boxes, Scene::max_boxes)(rng);
 
-    std::vector<Cone> cones;
-    cones.reserve(count);
+    std::vector<Box> boxes;
+    boxes.reserve(count);
 
     for (std::size_t i = 0; i < count; ++i)
     {
-        Cone cone {};
-        cone.radius = random_float(rng, Scene::min_radius, Scene::max_radius);
-        cone.height = random_float(rng, Scene::min_height, Scene::max_height);
-        cone.color = random_color(rng);
+        Box box {};
+        box.radius = random_float(rng, Scene::min_radius, Scene::max_radius);
+        box.height = random_float(rng, Scene::min_height, Scene::max_height);
+        box.yaw = random_float(rng, 0.f, 2.f*std::numbers::pi_v<float>);
+        box.color = random_color(rng);
 
-        // Конус должен целиком стоять на полу: центр его основания не ближе radius к краю.
-        const float limit = Scene::floor_size * 0.5f - cone.radius;
+        // Бокс должен целиком стоять на полу при любом азимуте: его квадрат основания
+        // вписан в круг радиуса radius*sqrt2, центр - не ближе этого радиуса к краю.
+        const float reach = box.radius*sqrt2;
+        const float limit = Scene::floor_size * 0.5f - reach;
         std::uniform_real_distribution<float> coordinate(-limit, limit);
 
         for (int attempt = 0; attempt < max_attempts; ++attempt)
         {
-            cone.position = {coordinate(rng), 0.f, coordinate(rng)};
+            box.position = {coordinate(rng), 0.f, coordinate(rng)};
 
-            const bool overlaps = std::ranges::any_of(cones, [&](const Cone& _other)
+            // Круги-ограждения радиуса radius*sqrt2: боксы в них вписаны, поэтому
+            // непересекающиеся круги дают непересекающиеся боксы при любом азимуте.
+            const bool overlaps = std::ranges::any_of(boxes, [&](const Box& _other)
                 {
-                    const float dx = cone.position.x - _other.position.x;
-                    const float dz = cone.position.z - _other.position.z;
-                    const float min_distance = cone.radius + _other.radius + cone_gap;
+                    const float dx = box.position.x - _other.position.x;
+                    const float dz = box.position.z - _other.position.z;
+                    const float min_distance = reach + _other.radius*sqrt2 + box_gap;
                     return dx * dx + dz * dz < min_distance * min_distance;
                 });
 
@@ -67,22 +73,22 @@ std::vector<Cone> generate_cones(std::uint32_t _seed)
                 break;
         }
 
-        cones.push_back(cone);
+        boxes.push_back(box);
     }
 
-    return cones;
+    return boxes;
 }
 
 Scene::Scene(std::uint32_t _seed)
-    : cones(generate_cones(_seed))
+    : boxes(generate_boxes(_seed))
 {
-    cone = LoadModelFromMesh(GenMeshCone(1.f, 1.f, cone_slices));
+    box = LoadModelFromMesh(GenMeshCube(1.f, 1.f, 1.f));
 }
 
 Scene::~Scene()
 {
     // Вызывается раньше CloseWindow(): для выгрузки нужен живой GL-контекст.
-    UnloadModel(cone);
+    UnloadModel(box);
 }
 
 void Scene::draw() const
@@ -99,12 +105,13 @@ void Scene::draw() const
         DrawLine3D({offset, grid_y, -half}, {offset, grid_y, half}, grid_color);
     }
 
-    for (const Cone& item : cones)
+    for (const Box& item : boxes)
     {
-        // Основание единичного конуса на y = -0.5, поэтому центр поднимаем на половину высоты.
+        // Основание единичного куба на y = -0.5, поэтому центр поднимаем на половину высоты.
+        // радиус - половина ширины, поэтому ширина и длина удваиваются.
         const Vector3 center {item.position.x, item.height * 0.5f, item.position.z};
-        const Vector3 scale {item.radius, item.height, item.radius};
-        DrawModelEx(cone, center, {0.f, 1.f, 0.f}, 0.f, scale, item.color);
+        const Vector3 scale {item.radius*2.f, item.height, item.radius*2.f};
+        DrawModelEx(box, center, {0.f, 1.f, 0.f}, item.yaw, scale, item.color);
     }
 }
 
@@ -112,19 +119,20 @@ double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radiu
 {
     double contact = floor_contact(_from, _to, _radius, floor_size);
 
-    // Габаритный ящик отрезка с запасом на сферу: конус вне его проверять не нужно.
+    // Габаритный ящик отрезка с запасом на сферу: бокс вне его проверять не нужно.
     const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,
                          std::min(_from[2], _to[2]) - _radius);
     const osg::Vec3d high(std::max(_from[0], _to[0]) + _radius, std::max(_from[1], _to[1]) + _radius,
                           std::max(_from[2], _to[2]) + _radius);
 
-    for (const Cone& item : cones)
+    for (const Box& item : boxes)
     {
         if (item.position.x + item.radius < low[0] || item.position.x - item.radius > high[0]
             || item.height < low[1] || item.position.z + item.radius < low[2] || item.position.z - item.radius > high[2])
             continue;
 
-        // Конус заменён цилиндром от пола до вершины: конус кверху уже, препятствие взято с запасом.
+        // Бокс приближается цилиндром от пола до вершины: цилиндр вписан в бокс,
+        // углы бокса за цилиндром не покрыты.
         const osg::Vec3d axis(item.position.x, 0.0, item.position.z);
         contact = std::min(contact, cylinder_contact(_from, _to, axis, item.radius, item.height, _radius));
     }

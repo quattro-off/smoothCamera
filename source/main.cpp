@@ -111,7 +111,7 @@ void run()
     Character character;
 
     // Камера прикреплена к персонажу: решатель состояний с параметрами по умолчанию,
-    // старт - третий вид за спиной. Препятствия - пол и конусы сцены.
+    // старт - третий вид за спиной. Препятствия - пол и боксы сцены.
     std::expected<CameraRig, ConfigError> created = CameraRig::create(CameraConfig{});
     if (!created)
     {

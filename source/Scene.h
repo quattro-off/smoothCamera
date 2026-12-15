@@ -9,23 +9,24 @@
 
 #include "raylib.h"
 
-// Конус, стоящий на полу. position - центр основания, лежит на полу.
-struct Cone
+// Бокс, стоящий на полу. position - центр основания, лежит на полу.
+struct Box
 {
     Vector3     position;
-    float       radius;     // m
+    float       radius;     // m, половина ширины основания
     float       height;     // m
+    float       yaw;        // рад, азимут: поворот вокруг вертикальной оси
     Color       color;
 };
 
-// Пол 20x20 м с сеткой 1 м и случайные конусы на нём.
+// Пол 20x20 м с сеткой 1 м и случайные боксы на нём.
 struct Scene
 {
     static constexpr float           floor_size = 20.f;      // m
     static constexpr float           grid_step = 1.f;        // m
 
-    static constexpr std::size_t     min_cones = 3;
-    static constexpr std::size_t     max_cones = 6;
+    static constexpr std::size_t     min_boxes = 3;
+    static constexpr std::size_t     max_boxes = 6;
     static constexpr float           min_height = 1.f;       // m
     static constexpr float           max_height = 3.f;       // m
     static constexpr float           min_radius = 0.3f;      // m
@@ -41,21 +42,21 @@ struct Scene
 
     // Проверка препятствий для камеры (годится для CollisionCast): сфера радиуса _radius
     // идёт по отрезку _from - _to в осях проекта. Возвращается расстояние от _from до первого
-    // касания либо длина отрезка, если касания нет. Препятствия - пол и конусы (Obstacles.h).
+    // касания либо длина отрезка, если касания нет. Препятствия - пол и боксы (Obstacles.h).
     double          cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const;
 
 private:
 
-    // Единичный конус (радиус 1, высота 1), масштабируется под каждый конус сцены.
-    // Основание на y = -0.5, вершина на y = +0.5.
-    Model               cone {};
-    std::vector<Cone>   cones;
+    // Единичный куб (1x1x1), масштабируется под каждый бокс сцены.
+    // Основание на y = -0.5, верх на y = +0.5.
+    Model               box {};
+    std::vector<Box>    boxes;
 
 };
 
 
-// Случайная расстановка конусов: количество, размеры и цвета берутся из констант Scene.
-// Каждый конус целиком стоит на полу и не пересекается с остальными.
-std::vector<Cone>    generate_cones(std::uint32_t _seed);
+// Случайная расстановка боксов: количество, размеры, азимут и цвета берутся из констант Scene.
+// Каждый бокс целиком стоит на полу и не пересекается с остальными.
+std::vector<Box>      generate_boxes(std::uint32_t _seed);
 
 #endif
