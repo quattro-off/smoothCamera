@@ -1,4 +1,4 @@
-#include "Obstacles.h"
+#include "Collision.h"
 
 #include <algorithm>
 #include <cmath>
@@ -66,7 +66,7 @@ std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to
 
 }
 
-double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size)
+double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size)
 {
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
@@ -101,7 +101,7 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
     return contact ? *contact * length : length;
 }
 
-double cylinder_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const osg::Vec3d& _axis,
+double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const osg::Vec3d& _axis,
                         double _radius, double _height, double _sphere)
 {
     const osg::Vec3d path = _to - _from;

@@ -4,7 +4,7 @@
 #include <numbers>
 #include <random>
 
-#include "Obstacles.h"
+#include "Collision.h"
 #include "Random.h"
 
 
@@ -117,7 +117,7 @@ void Scene::draw() const
 
 double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const
 {
-    double contact = floor_contact(_from, _to, _radius, floor_size);
+    double contact = terrain_contact(_from, _to, _radius, floor_size);
 
     // Габаритный ящик отрезка с запасом на сферу: бокс вне его проверять не нужно.
     const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,
@@ -134,7 +134,7 @@ double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radiu
         // Бокс приближается цилиндром от пола до вершины: цилиндр вписан в бокс,
         // углы бокса за цилиндром не покрыты.
         const osg::Vec3d axis(item.position.x, 0.0, item.position.z);
-        contact = std::min(contact, cylinder_contact(_from, _to, axis, item.radius, item.height, _radius));
+        contact = std::min(contact, obstacles_contact(_from, _to, axis, item.radius, item.height, _radius));
     }
 
     return contact;

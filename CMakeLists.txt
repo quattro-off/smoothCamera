@@ -32,7 +32,7 @@ endif()
 add_library(CameraSolver STATIC
     camera/ScalarTransition.cpp
     camera/CameraRig.cpp
-    camera/Obstacles.cpp
+    camera/Collision.cpp
 )
 
 target_include_directories(CameraSolver PUBLIC

@@ -1,7 +1,7 @@
 // Препятствия для камеры на простой геометрии (ТЗ, 5.8): пол и вертикальный цилиндр. Аналитические случаи
 // сверяются с независимой проверкой - сфера, идущая по отрезку мелкими шагами.
 
-#include "Obstacles.h"
+#include "Collision.h"
 
 #include "testUtils.h"
 
@@ -84,7 +84,7 @@ TEST(Obstacles, FloorStopsSphereAbovePlane)
     {
         SCOPED_TRACE(item.name);
 
-        EXPECT_NEAR(floor_contact(item.from, item.to, kRadius, item.size), item.expected, 1e-12);
+        EXPECT_NEAR(terrain_contact(item.from, item.to, kRadius, item.size), item.expected, 1e-12);
     }
 }
 
@@ -118,7 +118,7 @@ TEST(Obstacles, CylinderStopsSphereAtSideTopAndInside)
     {
         SCOPED_TRACE(item.name);
 
-        EXPECT_NEAR(cylinder_contact(item.from, item.to, axis, kReach, kHeight, kRadius), item.expected, 1e-12);
+        EXPECT_NEAR(obstacles_contact(item.from, item.to, axis, kReach, kHeight, kRadius), item.expected, 1e-12);
     }
 }
 
@@ -136,8 +136,8 @@ TEST(Obstacles, RandomSegmentsMatchSampledPath)
         const osg::Vec3d axis(pick(rng, -6.0, 6.0), 0.0, pick(rng, -6.0, 6.0));
         const double length = (to - from).length();
 
-        const double floor_hit = floor_contact(from, to, kRadius, kSize);
-        const double cylinder_hit = cylinder_contact(from, to, axis, kReach, kHeight, kRadius);
+        const double floor_hit = terrain_contact(from, to, kRadius, kSize);
+        const double cylinder_hit = obstacles_contact(from, to, axis, kReach, kHeight, kRadius);
         const double floor_share = sampled_contact(from, to, over_floor);
         const double cylinder_share = sampled_contact(from, to, [&](const osg::Vec3d& _centre) { return in_cylinder(_centre, axis); });
 
