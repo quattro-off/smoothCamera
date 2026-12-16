@@ -36,6 +36,7 @@ add_library(CameraSolver STATIC
 )
 
 target_include_directories(CameraSolver PUBLIC
+     "${CMAKE_CURRENT_SOURCE_DIR}/pch"
      "${CMAKE_CURRENT_SOURCE_DIR}/camera"
      "${CMAKE_CURRENT_SOURCE_DIR}/source")
 

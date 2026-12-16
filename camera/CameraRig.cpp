@@ -1,10 +1,8 @@
+#include "StdAfx.h"
 #include "CameraRig.h"
 #include "mathCompat.h"
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <numbers>
+
 
 
 namespace

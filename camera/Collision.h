@@ -8,8 +8,10 @@
 // _from - _to. Каждая функция возвращает расстояние от _from до первого касания либо длину
 // отрезка, если касания нет: результат всегда в [0, |_to - _from|].
 
+double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _top, double _radius);
+
 // Пол: плоскость y = 0 в квадрате со стороной _size вокруг начала координат.
-double  terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size);
+double  floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size);
 
 // Вертикальный цилиндр: ось проходит через _axis в плоскости пола, радиус _radius,
 // от пола до высоты _height.

@@ -117,7 +117,7 @@ void Scene::draw() const
 
 double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const
 {
-    double contact = terrain_contact(_from, _to, _radius, floor_size);
+    double contact = floor_contact(_from, _to, _radius, floor_size);
 
     // Габаритный ящик отрезка с запасом на сферу: бокс вне его проверять не нужно.
     const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,

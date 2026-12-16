@@ -1,10 +1,5 @@
+#include "StdAfx.h"
 #include "Collision.h"
-
-#include <algorithm>
-#include <cmath>
-#include <limits>
-#include <optional>
-
 
 namespace
 {
@@ -66,7 +61,8 @@ std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to
 
 }
 
-double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size)
+
+double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size)
 {
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
@@ -99,6 +95,19 @@ double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _r
 
     const std::optional<double> contact = first_contact(square, *window);
     return contact ? *contact * length : length;
+}
+
+
+double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _top, double _radius)
+{
+    const osg::Vec3d path = _to - _from;
+    const double length = path.length();
+
+    // Горизонталь: доли пути, между которыми центр сферы проецируется внутрь квадрата пола.
+    Span square{ 0.0, 1.0 };
+    // Вертикаль: плоскость пола - вырожденный отрезок высоты [0, 0].
+    const std::optional<Span> contact = height_window(_from, _to, _top, _radius);
+    return contact ? contact->first * length : length;
 }
 
 double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const osg::Vec3d& _axis,
