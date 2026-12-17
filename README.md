@@ -95,8 +95,6 @@ source/
     main.cpp            окно и главный цикл
     Scene.h, Scene.cpp  пол, сетка, случайные боксы
     Character.h, Character.cpp  человек как в Minecraft: модель, ходьба, управление
-    CameraPose.h        поза камеры (osg::Matrixd) и функции для неё
-    CameraPose.cpp      создание позы, чтение из неё, камера raylib
     PosePanel.h, PosePanel.cpp  панель на raygui
     mathCompat.h        дополнения к osgMath: углы Эйлера, кватернионы, матрицы
     LerpPosition.h, LerpPosition.cpp  плавный переезд камеры к новой позе (PositionLerpChase)
@@ -106,8 +104,6 @@ raylib/                 заголовки и библиотеки raylib 6.2 и
 docs/camera-transitions-tz.md  ТЗ на новый механизм перемещения камеры, редакция 1.0 (пока не реализован)
 docs/camera-transitions-tz-v1.1.md  действующая редакция 1.1 того же ТЗ
 ```
-
-`CameraPose` хранит положение и ориентацию камеры одной матрицей `osg::Matrixd`: поворот — в первых трёх строках и столбцах (в строках лежат оси камеры), перенос — в последней строке.
 
 ## Сторонние библиотеки
 

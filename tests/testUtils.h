@@ -59,7 +59,7 @@ namespace test
 
     inline osg::Vec3d anglesOf(osg::Matrixd _pose, const osg::Vec3d& _previous)
     {
-        return osg::eulerFromMatrixDeg(_pose,_previous);
+        return osg::eulerDegFromMatrixPrev(_pose,_previous);
     }
 
     // Голова стоящего персонажа: точка глаз на высоте 1,6 м, взгляд вправо и вниз, чтобы оси камеры

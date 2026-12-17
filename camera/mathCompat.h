@@ -311,71 +311,64 @@ inline void eulerFromQuat(const Quatd& q, double& yaw, double& pitch, double& ro
     roll  = angles.z;
 }
 
+/* Поза по положению (м) и углам Эйлера (градусы): yaw, затем pitch, затем roll. Первая
+ * строка матрицы - ось «вперёд»: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw));
+ * положительный yaw поворачивает вправо, pitch - нос вверх, roll - крен вправо. Считается
+ * через quatFromEuler() (другая система осей: X - вперёд, Y - вправо, Z - вверх): в неё
+ * передаются (yaw, -pitch, -roll), затем строки и столбцы переставляются Y <-> Z. */
 inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double pitch, double roll)
 {
-	Matrixd pos;
+    constexpr double rad_in_deg = std::numbers::pi / 180.0;
 
-	constexpr  double ZERO = {0};
-	constexpr  double ONE  = {1};
+    const Quatd rotation = quatFromEuler(yaw * rad_in_deg, -pitch * rad_in_deg, -roll * rad_in_deg);
+    const Matrixd turned(rotation);
 
-    const double sp = osg::equivalent(pitch, ZERO)	? ZERO  : sin(pitch);
-	const double cp = osg::equivalent(pitch, ZERO)	?  ONE  : cos(pitch);
-	const double sy = osg::equivalent(yaw,   ZERO)	? ZERO  : sin(yaw);
-	const double cy = osg::equivalent(yaw,   ZERO)	? ONE   : cos(yaw);
-	const double sr = osg::equivalent(roll,  ZERO)	? ZERO  : sin(roll);
-	const double cr = osg::equivalent(roll,  ZERO)	? ONE   : cos(roll);
+    constexpr int column_of_axis[3] = {0, 2, 1};
 
-    pos(0,0) = cy * cp;
-    pos(1,0) = -cy * sp * cr + sy * sr;
-    pos(2,0) = cy * sp * sr + sy * cr;
-    pos(3,0) = x;
+    Matrixd pos;
+    for (int column = 0; column < 3; ++column)
+    {
+        pos(0, column) = turned(0, column_of_axis[column]);      // вперёд
+        pos(1, column) = turned(2, column_of_axis[column]);      // вверх
+        pos(2, column) = turned(1, column_of_axis[column]);      // вправо
+    }
 
-    pos(0,1) = sp;
-    pos(1,1) = cp * cr;
-    pos(2,1) = -cp * sr;
-    pos(3,1) = y;
+    pos(3, 0) = pos(0, 3) = pos(1, 3) = pos(2, 3) = 0.0;
+    pos(3, 3) = 1.0;
+    pos.setTrans(Vec3d(x, y, z));
 
-    pos(0,2) = -sy * cp;
-    pos(1,2) = cy * sr + sy * sp * cr;
-    pos(2,2) = cy * cr - sy * sr * sp;
-    pos(3,2) = z;
-
-    pos(0,3) = 0;
-    pos(1,3) = 0;
-    pos(2,3) = 0;
-    pos(3,3) = 1;
-
-	return pos;
+    return pos;
 }
 
-
+/* Углы Эйлера (градусы) по матрице: обратное matrixFromEuler(). Матрица переводится в
+ * систему осей quatFromEuler() перестановкой строк и столбцов (Y <-> Z); углы там
+ * (yaw, -pitch, -roll), поэтому знаки возвращаются. Диапазоны: yaw и roll ±180°,
+ * pitch ±90°. */
 inline void eulerFromMatrix(const Matrixd& m, double& yaw, double& pitch, double& roll)
 {
-	constexpr float threshold (0.0001f);
-	float temp = sqrt(m(0,0)*m(0,0) + m(0,2)*m(0,2));
-	if(temp < threshold)
-	   temp = threshold;
+    constexpr int project_axis_of_axis[3] = {0, 2, 1};
 
-	yaw   = atan2(-m(0,2), m(0,0));
-	pitch = atan  (m(0,1) / temp);
-	roll  = atan2(-m(2,1), m(1,1));
+    Matrixd turned;
+    for (int row = 0; row < 3; ++row)
+        for (int column = 0; column < 3; ++column)
+            turned(row, column) = m(project_axis_of_axis[row], project_axis_of_axis[column]);
+
+    const Vec3d angles = eulerFromQuat(quatFromMatrix(turned));
+    constexpr double deg_in_rad = 180.0 / std::numbers::pi;
+
+    yaw   = angles.x * deg_in_rad;
+    pitch = -angles.y * deg_in_rad;
+    roll  = -angles.z * deg_in_rad;
 }
 
 inline Vec3d eulerFromMatrix(const Matrixd& m)
 {
-	constexpr float threshold (0.0001f);
-	float temp = sqrt(m(0,0)*m(0,0) + m(0,2)*m(0,2));
-	if(temp < threshold)
-	   temp = threshold;
-
-    Vec3d angles;
-	angles.x = atan2(-m(0,2), m(0,0));
-	angles.y = atan  (m(0,1) / temp);
-	angles.z = atan2(-m(2,1), m(1,1));
-    return angles;
+    double yaw, pitch, roll;
+    eulerFromMatrix(m, yaw, pitch, roll);
+    return Vec3d(yaw, pitch, roll);
 }
 
-inline Vec3d eulerFromMatrixDeg(const Matrixd& pose, const Vec3d& _previous)
+inline Vec3d eulerDegFromMatrixPrev(const Matrixd& pose, const Vec3d& _previous)
 {
     constexpr double    singular_zone = 2e-6;
     const Matrixd matrix = pose;

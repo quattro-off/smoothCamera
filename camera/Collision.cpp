@@ -26,13 +26,14 @@ std::optional<double> first_contact(const Span& _horizontal, const Span& _vertic
     return std::clamp(contact, 0.0, 1.0);
 }
 
-// Доли пути, между которыми сфера радиуса _sphere пересекается по высоте с отрезком [0, _top]:
-// её низ не выше _top, а верх не ниже пола. Сфера не может оказаться на этой высоте - nullopt.
-std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to, double _top, double _sphere)
+// Доли пути, между которыми сфера радиуса _sphere пересекается по высоте с вертикальным
+// отрезком [_low, _top]: её низ не выше _top, а верх не ниже _low. Плоскость - вырожденный
+// отрезок [_top, _top], цилиндр - [0, _top]. Сфера не может оказаться на этой высоте - nullopt.
+std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to, double _low, double _top, double _sphere)
 {
     const double bottom = _from[1] - _sphere;
     const double climb = _to[1] - _from[1];
-    const double under = _top - 2.0 * _sphere;                // низ сферы, при котором её верх на уровне пола
+    const double under = _low - 2.0 * _sphere;              // низ сферы, при котором её верх на уровне _low
 
     Span span {0.0, 1.0};
 
@@ -89,7 +90,7 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
     }
 
     // Вертикаль: плоскость пола - вырожденный отрезок высоты [0, 0].
-    const std::optional<Span> window = height_window(_from, _to, 0.0, _radius);
+    const std::optional<Span> window = height_window(_from, _to, 0.0, 0.0, _radius);
     if (!window)
         return length;
 
@@ -103,8 +104,8 @@ double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _t
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
 
-    // Вертикаль: плоскость пола - вырожденный отрезок высоты [0, 0].
-    const std::optional<Span> window = height_window(_from, _to, _top, _radius);
+    // Вертикаль: поверхность - вырожденный отрезок высоты [_top, _top].
+    const std::optional<Span> window = height_window(_from, _to, _top, _top, _radius);
     if (!window)
         return length;
 
@@ -153,7 +154,7 @@ double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const o
     else if (constant > 0.0)
         return length;                                   // мимо: путь вертикальный, старт снаружи
 
-    const std::optional<Span> window = height_window(_from, _to, _height, _sphere);
+    const std::optional<Span> window = height_window(_from, _to, 0.0, _height, _sphere);
     if (!window)
         return length;
 
