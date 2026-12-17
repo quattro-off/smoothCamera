@@ -32,7 +32,7 @@ std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to
 {
     const double bottom = _from[1] - _sphere;
     const double climb = _to[1] - _from[1];
-    const double under = -2.0 * _sphere;                // низ сферы, при котором её верх на уровне пола
+    const double under = _top - 2.0 * _sphere;                // низ сферы, при котором её верх на уровне пола
 
     Span span {0.0, 1.0};
 
@@ -103,11 +103,13 @@ double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _t
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
 
-    // Горизонталь: доли пути, между которыми центр сферы проецируется внутрь квадрата пола.
-    Span square{ 0.0, 1.0 };
     // Вертикаль: плоскость пола - вырожденный отрезок высоты [0, 0].
-    const std::optional<Span> contact = height_window(_from, _to, _top, _radius);
-    return contact ? contact->first * length : length;
+    const std::optional<Span> window = height_window(_from, _to, _top, _radius);
+    if (!window)
+        return length;
+
+    const std::optional<double> contact = first_contact(Span{ 0.0, 1.0 }, window.value());
+    return contact ? *contact * length : length;
 }
 
 double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const osg::Vec3d& _axis,
