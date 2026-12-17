@@ -38,9 +38,8 @@ constexpr const char* position_title = "Position, m";
 constexpr const char* angles_title = "Angles, deg";
 constexpr const char* apply_title = "Apply";
 constexpr const char* random_title = "Random";
-constexpr const char* follow_title = "Follow";
 
-constexpr std::array<const char*, PosePanel::field_count> field_labels {"X", "Y", "Z", "Yaw", "Pitch", "Roll"};
+constexpr std::array<const char*, PosePanel::field_count> field_labels {"X", "Y", "Z", "Yaw", "Pitch"};
 
 struct Layout
 {
@@ -50,13 +49,12 @@ struct Layout
     std::array<Rectangle, PosePanel::field_count>   fields;
     Rectangle                                       apply;
     Rectangle                                       random;
-    Rectangle                                       follow;
 };
 
 Layout make_layout()
 {
     const float content_x = panel_x + margin;
-    const float button_width = (content_width - 2.f * margin) / 3.f;     // как ширина поля
+    const float button_width = (content_width - margin) / 2.f;           // две кнопки
     const float field_step = field_width + margin;
 
     Layout layout {};
@@ -70,7 +68,6 @@ Layout make_layout()
 
     layout.apply = {content_x, y, button_width, button_height};
     layout.random = {content_x + button_width + margin, y, button_width, button_height};
-    layout.follow = {content_x + 2.f * (button_width + margin), y, button_width, button_height};
 
     const std::array<Rectangle*, 2> groups {&layout.position_group, &layout.angles_group};
     for (std::size_t i = 0; i < PosePanel::field_count; ++i)
@@ -109,7 +106,7 @@ void PosePanel::set_pose(const osg::Matrixd& _pose)
     osg::eulerFromMatrix(_pose, angles.x, angles.y, angles.z);
 
     const std::array<float, field_count> values {float(position[0]), float(position[1]), float(position[2])
-                                                , float(angles[0]), float(angles[1]), float(angles[2])};
+                                                , float(angles[0]), float(angles[1])};
 
     for (std::size_t i = 0; i < field_count; ++i)
     {
@@ -125,7 +122,8 @@ void PosePanel::set_pose(const osg::Matrixd& _pose)
 
 osg::Matrixd PosePanel::pose() const
 {
-    return osg::matrixFromEuler(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, fields[5].value);
+    // Крена нет (ТЗ, 1.1): поза свободной камеры собирается с нулевым roll.
+    return osg::matrixFromEuler(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, 0.0);
 }
 
 PosePanel::Action PosePanel::draw()
@@ -160,9 +158,6 @@ PosePanel::Action PosePanel::draw()
 
     if (GuiButton(layout.random, random_title))
         return Action::random;
-
-    if (GuiButton(layout.follow, follow_title))
-        return Action::follow;
 
     return Action::none;
 }

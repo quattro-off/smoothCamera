@@ -117,28 +117,43 @@ SmoothCamera/
 │
 ├── camera/
 │   ├── ScalarTransition.cpp
+│   ├── ScalarTransition.h
 │   ├── CameraRig.cpp
-│   └── Collision.cpp
+│   ├── CameraRig.h
+│   ├── Collision.cpp
+│   ├── Collision.h
+│   └── mathCompat.h
 │
 ├── source/
 │   ├── main.cpp
 │   ├── Scene.cpp
+│   ├── Scene.h
 │   ├── CameraPose.cpp
+│   ├── CameraPose.h
 │   ├── Character.cpp
+│   ├── Character.h
+│   ├── CharacterDraw.cpp
+│   ├── FloorHeight.h
 │   ├── PosePanel.cpp
+│   ├── PosePanel.h
 │   ├── CameraStatus.cpp
+│   ├── CameraStatus.h
+│   ├── Random.h
 │   └── raygui.cpp
 │
 ├── tests/
 │   ├── testMain.cpp
+│   ├── testUtils.h
 │   ├── testScalarTransition.cpp
 │   ├── testPoseMath.cpp
 │   ├── testCameraRig.cpp
 │   ├── testFreeCamera.cpp
+│   ├── testFreeCameraMode.cpp
 │   ├── testPanel.cpp
 │   ├── testCollision.cpp
 │   ├── testObstacles.cpp
-│   └── testFloorHeight.cpp
+│   ├── testFloorHeight.cpp
+│   └── testSourceEncoding.cpp
 │
 ├── osgMath/
 │

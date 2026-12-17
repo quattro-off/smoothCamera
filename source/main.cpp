@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <random>
 
 #include "raylib.h"
@@ -20,63 +21,102 @@ constexpr const char* window_title = "SmoothCamera";
 // Значения вида и прицела - как у CameraInput.
 constexpr double      first_person = 0.0;
 constexpr double      third_person = 1.0;
-constexpr double      free_camera = 2.0;
+constexpr double      orbit_camera = 2.0;
 constexpr double      aim_on = 1.0;
 
 // Поворот мышью с нажатой правой кнопкой: радиан на пиксель. С прицелом умножается
 // на чувствительность камеры (у неё уже поле зрения).
 constexpr double      look_sensitivity = 0.0025;
 
-// Свободная камера: изменение расстояния на щелчок колеса, м (колесо от себя - отъезд).
+// Орбитальная камера: изменение расстояния на щелчок колеса, м (колесо от себя - отъезд).
 constexpr double      zoom_step = 0.5;
 
 // Что игрок требует от камеры за кадр.
 struct CameraCommand
 {
     double          aim = 0.0;               // прицел: 0 или aim_on
-    double          yaw_delta = 0.0;         // свободная камера: приращения каналов за кадр
+    double          yaw_delta = 0.0;         // орбитальная камера: приращения каналов за кадр, рад
     double          pitch_delta = 0.0;
-    double          distance_delta = 0.0;
-    bool            follow = false;          // вернуться от позы панели к персонажу
+    double          distance_delta = 0.0;    // орбитальная камера: колесо за кадр, м
+    osg::Vec3d      mouse_delta;             // свободная камера: сырое движение мыши за кадр, px
+    double          move_forward = 0.0;      // свободная камера: W(+1)/S(-1)
+    double          move_right = 0.0;        // свободная камера: D(+1)/A(-1)
+    double          move_up = 0.0;           // свободная камера: E(+1)/Q(-1)
 };
 
 // Клавиши и мышь. _view - цель вида: она остаётся, пока игрок не выберет другой вид.
-CameraCommand read_command(double& _view)
+// _free - режим независимой свободной камеры (клавиша 4): персонаж заморожен,
+// WASD/QE двигают камеру, мышь при зажатой RMB вращает её.
+CameraCommand read_command(double& _view, bool& _free)
 {
     CameraCommand command;
     command.aim = IsKeyDown(KEY_LEFT_SHIFT) ? aim_on : 0.0;
 
-    // Цифры выбирают вид. Из режима панели это ещё и возврат к персонажу.
+    // Цифры выбирают вид; четвёрка - свободная камера.
     if (IsKeyPressed(KEY_ONE))
     {
         _view = first_person;
-        command.follow = true;
+        _free = false;
     }
 
     if (IsKeyPressed(KEY_TWO))
     {
         _view = third_person;
-        command.follow = true;
+        _free = false;
     }
 
     if (IsKeyPressed(KEY_THREE))
     {
-        _view = free_camera;
-        command.follow = true;
+        _view = orbit_camera;
+        _free = false;
     }
 
-    // Мышь: вправо и вверх - взгляд вправо и вверх. В свободной камере те же приращения
-    // поворачивают орбиту, поэтому камера обходит персонажа так же, как в третьем виде.
-    if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT))
+    if (IsKeyPressed(KEY_FOUR))
+        _free = true;
+
+    const Vector2 move = GetMouseDelta();
+    const bool rmb = IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+
+    // Мышь. В свободной камере сырое движение уходит решателю (чувствительность - в его
+    // конфигурации), но только при зажатой RMB. В остальных режимах RMB вращает голову
+    // персонажа или орбиту.
+    if (_free)
     {
-        const Vector2 move = GetMouseDelta();
+        if (rmb)
+            command.mouse_delta = osg::Vec3d(move.x, move.y, 0.0);
+    }
+    else
+    {
+        if (rmb)
+        {
+            command.yaw_delta = move.x * look_sensitivity;
+            command.pitch_delta = -move.y * look_sensitivity;
+        }
 
-        command.yaw_delta = move.x * look_sensitivity;
-        command.pitch_delta = -move.y * look_sensitivity;
+        command.distance_delta = -GetMouseWheelMove() * zoom_step;
     }
 
-    command.distance_delta = -GetMouseWheelMove() * zoom_step;
+    // WASD/QE - движение камеры в свободной камере.
+    if (_free)
+    {
+        command.move_forward = double(int(IsKeyDown(KEY_W)) - int(IsKeyDown(KEY_S)));
+        command.move_right = double(int(IsKeyDown(KEY_D)) - int(IsKeyDown(KEY_A)));
+        command.move_up = double(int(IsKeyDown(KEY_E)) - int(IsKeyDown(KEY_Q)));
+    }
+
     return command;
+}
+
+// Поза свободной камеры в пределах: наклон - в пределах наклона камеры, крен всегда ноль
+// (ТЗ, 1.1). Положение ограничивает limit_pose пределами сцены.
+osg::Matrixd clamp_free_pose(const osg::Matrixd& _pose, double _pitch_limit_deg)
+{
+    const osg::Vec3d position = _pose.getTrans();
+    osg::Vec3d angles;
+    osg::eulerFromMatrix(_pose, angles.x, angles.y, angles.z);
+
+    const double pitch = std::clamp(double(angles.y), -_pitch_limit_deg, _pitch_limit_deg);
+    return osg::matrixFromEuler(position[0], position[1], position[2], angles.x, pitch, 0.0);
 }
 
 // Мышь поворачивает голову персонажа, а на орбите свободной камеры - саму орбиту.
@@ -107,12 +147,15 @@ void run()
     PosePanel panel;
     std::mt19937 rng(std::random_device{}());
 
-    // Персонаж стоит в центре пола, лицом вдоль +X.
+    // Персонаж стоит в центре пола, лицом вдоль +X; пол - на случайной высоте сцены (ТЗ, 1.2).
     Character character;
+    character.floor_height = scene.floor_height();
+    character.position = osg::Vec3d(0.0, character.floor_height, 0.0);
 
     // Камера прикреплена к персонажу: решатель состояний с параметрами по умолчанию,
     // старт - третий вид за спиной. Препятствия - пол и боксы сцены.
-    std::expected<CameraRig, ConfigError> created = CameraRig::create(CameraConfig{});
+    const CameraConfig config;
+    std::expected<CameraRig, ConfigError> created = CameraRig::create(config);
     if (!created)
     {
         TraceLog(LOG_ERROR, "Camera configuration rejected: %s %s", created.error().field, created.error().reason);
@@ -133,6 +176,7 @@ void run()
     panel.set_pose(output.pose);
 
     double view = third_person;
+    bool free_mode = false;
 
     while (!WindowShouldClose())
     {
@@ -142,8 +186,17 @@ void run()
 
         const double dt = GetFrameTime();
 
-        CameraCommand command = read_command(view);
-        turn_by_mouse(character, command, rig.save().view_goal == free_camera, output.sensitivity);
+        const bool was_free = free_mode;
+        CameraCommand command = read_command(view, free_mode);
+
+        // При входе в свободную камеру поля панели показывают текущую позу камеры.
+        if (free_mode && !was_free)
+            panel.set_pose(output.pose);
+
+        // Мышь поворачивает голову персонажа, а на орбите - саму орбиту. В свободной
+        // камере мышью управляет решатель свободной камеры.
+        if (!free_mode)
+            turn_by_mouse(character, command, rig.save().view_goal == orbit_camera, output.sensitivity);
 
         if (IsKeyPressed(KEY_T))
         {
@@ -153,12 +206,14 @@ void run()
             rig.teleport(character.head());
         }
 
-        // Клавиши WASD двигают персонажа относительно камеры: W и S - от неё и к ней,
+        // В свободной камере персонаж полностью неподвижен (ТЗ, 1.1): WASD двигает камеру.
+        // Иначе WASD двигает персонажа относительно камеры: W и S - от неё и к ней,
         // A и D - влево и вправо. Пройдённый путь зависит от времени кадра, а не от их числа.
-        character.update(dt
-                       , move_direction(output.pose
-                                      , IsKeyDown(KEY_W), IsKeyDown(KEY_S)
-                                      , IsKeyDown(KEY_A), IsKeyDown(KEY_D)));
+        if (!free_mode)
+            character.update(dt
+                           , move_direction(output.pose
+                                          , IsKeyDown(KEY_W), IsKeyDown(KEY_S)
+                                          , IsKeyDown(KEY_A), IsKeyDown(KEY_D)));
 
         // Шаг решателя: голова персонажа после его движения, цели - из ввода.
         input.eyes = character.head();
@@ -167,10 +222,12 @@ void run()
         input.free_yaw_delta = command.yaw_delta;
         input.free_pitch_delta = command.pitch_delta;
         input.free_distance_delta = command.distance_delta;
+        input.free_camera = free_mode;
+        input.move_forward = command.move_forward;
+        input.move_right = command.move_right;
+        input.move_up = command.move_up;
+        input.mouse_delta = command.mouse_delta;
         input.dt = dt;
-
-        if (command.follow)
-            rig.follow(view, command.aim);
 
         output = rig.update(input);
 
@@ -183,30 +240,34 @@ void run()
 
         EndMode3D();
 
-        switch (panel.draw())
+        // Панель управления - только в режиме свободной камеры (ТЗ, 1.1). Поза из полей -
+        // цель поездки внутри свободной камеры: наклон в пределах наклона камеры, положение
+        // в пределах сцены. Поля показывают значения, с которыми камера реально поедет.
+        if (free_mode)
         {
+            switch (panel.draw())
+            {
             case PosePanel::Action::apply:
             {
-                // Поза из полей - цель поездки режима панели. Поля показывают значения,
-                // с которыми камера реально поехала.
-                const auto target_pose = limit_pose(panel.pose());
+                const auto target_pose = clamp_free_pose(limit_pose(panel.pose(), scene.floor_height())
+                                                        , config.free_camera_pitch_limit);
                 panel.set_pose(target_pose);
-                rig.set_panel_target(target_pose, camera_fovy);
+                rig.set_panel_target(target_pose, output.fovy);
                 break;
             }
 
             case PosePanel::Action::random:
-                // Поля заполняются случайной позой: камера едет к тем же значениям, что показаны в полях.
-                panel.set_pose(random_pose(rng));
-                rig.set_panel_target(limit_pose(panel.pose()), camera_fovy);
+            {
+                const auto target_pose = clamp_free_pose(limit_pose(random_pose(rng, scene.floor_height()), scene.floor_height())
+                                                        , config.free_camera_pitch_limit);
+                panel.set_pose(target_pose);
+                rig.set_panel_target(target_pose, output.fovy);
                 break;
-
-            case PosePanel::Action::follow:
-                rig.follow(third_person, command.aim);
-                break;
+            }
 
             case PosePanel::Action::none:
                 break;
+            }
         }
 
         draw_camera_status(rig.save(), output);

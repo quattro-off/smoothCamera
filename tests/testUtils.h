@@ -222,6 +222,12 @@ namespace test
             if (p.target_velocity[i] != q.target_velocity[i]) return "panel.target_velocity";
         }
 
+        if (_a.free_camera.active != _b.free_camera.active) return "free_camera.active";
+        if (!sameVector(_a.free_camera.position, _b.free_camera.position)) return "free_camera.position";
+        if (_a.free_camera.yaw != _b.free_camera.yaw) return "free_camera.yaw";
+        if (_a.free_camera.pitch != _b.free_camera.pitch) return "free_camera.pitch";
+        if (_a.free_camera.fovy != _b.free_camera.fovy) return "free_camera.fovy";
+
         return nullptr;
     }
 

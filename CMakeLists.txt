@@ -64,20 +64,29 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     FetchContent_MakeAvailable(googletest)
 
     # Критерии приёмки ТЗ на механизм перемещения камеры
-    # (docs/camera-transitions-tz-v1.1.md, раздел 9): без окна, по шагам времени.
+    # (docs/camera-transitions-tz-v1.3.md, разделы 9 и 14.1): без окна, по шагам времени.
     add_executable(SmoothCamera_tests
         tests/testMain.cpp
         tests/testScalarTransition.cpp
         tests/testPoseMath.cpp
         tests/testCameraRig.cpp
         tests/testFreeCamera.cpp
+        tests/testFreeCameraMode.cpp
         tests/testPanel.cpp
         tests/testCollision.cpp
         tests/testObstacles.cpp
         tests/testFloorHeight.cpp
+        tests/testSourceEncoding.cpp
+        # Поза персонажа без raylib: стопы на полу при любой высоте пола (ТЗ, 1.2).
+        source/Character.cpp
     )
 
+    # Заголовки Scene.h подключаются из Character.cpp; raylib здесь только заголовочный.
+    target_include_directories(SmoothCamera_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/raylib/include")
     target_link_libraries(SmoothCamera_tests PRIVATE CameraSolver GTest::gtest)
+    # Каталог камеры для теста ASCII-кодировки (testSourceEncoding.cpp).
+    target_compile_definitions(SmoothCamera_tests PRIVATE
+        SMOOTHCAMERA_CAMERA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/camera")
 
     if(MSVC)
         target_compile_options(SmoothCamera_tests PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
@@ -93,6 +102,7 @@ add_executable(SmoothCamera
     source/Scene.cpp
     source/CameraPose.cpp
     source/Character.cpp
+    source/CharacterDraw.cpp
     source/PosePanel.cpp
     source/CameraStatus.cpp
 	source/raygui.cpp

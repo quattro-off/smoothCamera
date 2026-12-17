@@ -58,7 +58,8 @@ struct CameraConfig
     double          fov_free = 60.0;
     double          weapon_fov = 55.0;                  // separate weapon FOV
 
-    // Free camera around the character.
+    // Orbit camera around the character (TZ, 5.6). The independent free camera
+    // (TZ, 1.1) is a separate mode below; these channels belong to the orbit camera.
     double          free_pitch_limit = 85.0;            // degrees; below 90
     double          free_min_distance = 1.0;            // m
     double          free_max_distance = 8.0;            // m
@@ -67,7 +68,13 @@ struct CameraConfig
     double          free_yaw_stop_duration = 0.03;      // s, duration of the path per 1 rad
     double          free_pitch_stop_duration = 0.03;    // s, duration of the path per 1 rad
     double          free_distance_stop_duration = 0.20; // s, duration of the path per 1 m
-    double          free_swing_speed = 9.0;             // m/s, camera speed on the path between third person and the free camera
+    double          free_swing_speed = 9.0;             // m/s, camera speed on the path between third person and the orbit camera
+
+    // Independent free camera (TZ, 1.1, 14.2): separated from the character, moves and
+    // turns directly by input - no acceleration, no inertia, no smoothing lag.
+    double          free_camera_move_speed = 6.0;           // m/s, linear speed of the WASD/QE movement
+    double          free_camera_mouse_sensitivity = 0.0025; // rad per 1 px of the relative mouse movement
+    double          free_camera_pitch_limit = 85.0;         // degrees; below 90
 
     // Following, obstacles, hiding the body.
     double          follow_position_halflife = 0.10;    // s; 0 - no lag
@@ -100,12 +107,20 @@ struct CameraInput
     CameraInput(const osg::Matrixf& _pose) : eyes(_pose) {}
 
     osg::Matrixd    eyes;                   // head pose: translation - eye point, rows 0-2 - forward, up, right
-    double          view_target = 1.0;      // 0 - first person, 1 - third person, 2 - free camera
+    double          view_target = 1.0;      // 0 - first person, 1 - third person, 2 - orbit camera
     double          aim_target = 0.0;       // from 0 to 1
-    double          free_yaw_delta = 0.0;   // free camera: per-frame direction increment, rad
-    double          free_pitch_delta = 0.0; // free camera: per-frame pitch increment, rad
-    double          free_distance_delta = 0.0;  // free camera: per-frame distance increment, m
+    double          free_yaw_delta = 0.0;   // orbit camera: per-frame direction increment, rad
+    double          free_pitch_delta = 0.0; // orbit camera: per-frame pitch increment, rad
+    double          free_distance_delta = 0.0;  // orbit camera: per-frame distance increment, m
     CollisionCast   cast;                   // collision check; empty - no obstacles
+
+    // Independent free camera (TZ, 1.1): the mode flag and the direct input.
+    bool            free_camera = false;    // the mode is on; the character camera keeps its own state
+    double          move_forward = 0.0;     // W(+1)/S(-1): along the look projected onto the floor
+    double          move_right = 0.0;       // D(+1)/A(-1): along the horizontal right axis
+    double          move_up = 0.0;          // E(+1)/Q(-1): along the world Y axis
+    osg::Vec3d      mouse_delta;            // relative mouse movement per frame, px (x right, y down)
+
     double          dt = 0.02;              // time step, seconds
 };
 
@@ -145,10 +160,23 @@ struct PanelTransitionState
     std::array<double, channel_count>   target_velocity;    // per-frame target velocity, in channel units per second
 };
 
+// Independent free camera state (TZ, 1.1): the world pose moved and turned directly
+// by input. Roll is not stored and is always zero; the FOV is taken on entry and kept
+// constant in the mode.
+struct FreeCameraState
+{
+    bool            active = false;    // the mode is on
+    osg::Vec3d      position;          // m, world coordinates
+    double          yaw = 0.0;         // rad, continuous
+    double          pitch = 0.0;       // rad, within +-free_camera_pitch_limit
+    double          fovy = 60.0;       // degrees, constant in the free mode
+};
+
 // Camera state: a plain data structure, it can be saved and restored as a whole.
 struct CameraState
 {
-    static constexpr std::uint32_t   current_version = 1;
+    // 2: the independent free camera state was added (TZ, 1.1); snapshots of version 1 are not restored.
+    static constexpr std::uint32_t   current_version = 2;
 
     std::uint32_t       version = current_version;
     ScalarTransitionState view;
@@ -162,6 +190,7 @@ struct CameraState
     double              collision_limit = std::numeric_limits<double>::infinity();   // offset limit lowered by contact; inf - no obstacle confines the camera
     double              collision_target = std::numeric_limits<double>::infinity(); // the length the limit returns to
     PanelTransitionState panel;
+    FreeCameraState     free_camera;    // the independent free camera (TZ, 1.1)
     bool                hide_body = false;
     osg::Vec3d          previous_pose_angles;   // degrees; previous frame look angles for a stable pose_angles()
     osg::Matrixd        last_eyes;              // previous frame head pose

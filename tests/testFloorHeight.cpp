@@ -5,12 +5,14 @@
 #include "Collision.h"
 
 #include "Character.h"
+#include "FloorHeight.h"
 
 #include "testUtils.h"
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <random>
 
 namespace
@@ -230,5 +232,118 @@ TEST(FloorHeight, RandomSegmentsMatchSampledPath)
 
         check("floor", floor_hit, floor_share);
         check("cylinder", cylinder_hit, cylinder_share);
+    }
+}
+
+// Генерация высоты пола (ТЗ, 1.2, критерий 27): равномерное распределение на
+// [-10.0, 10.0] м, значение всегда конечно; штатный запуск сцены получает
+// случайную высоту, а не константу.
+TEST(FloorGeneration, RandomHeightIsInRange)
+{
+    bool    all_equal = true;
+    float   lowest = floor_height_max;
+    float   highest = floor_height_min;
+
+    for (std::uint32_t seed = 0; seed < 1000; ++seed)
+    {
+        const float height = random_floor_height(seed);
+
+        EXPECT_TRUE(std::isfinite(height)) << "seed " << seed;
+        EXPECT_GE(height, floor_height_min) << "seed " << seed;
+        EXPECT_LE(height, floor_height_max) << "seed " << seed;
+
+        if (height != random_floor_height(0))
+            all_equal = false;
+
+        lowest = std::min(lowest, height);
+        highest = std::max(highest, height);
+    }
+
+    // На 1000 семенах охват близок к границам диапазона (ожидание: край - 20/1001 м).
+    EXPECT_LE(lowest, -9.0f);
+    EXPECT_GE(highest, 9.0f);
+    EXPECT_FALSE(all_equal);
+}
+
+// Воспроизводимость и валидация (ТЗ, 1.2): один seed - одно значение; проверка
+// принимает значения внутри [-10.0, 10.0] и отклоняет всё остальное.
+TEST(FloorGeneration, SameSeedAndValidation)
+{
+    for (const std::uint32_t seed : {0u, 1u, 42u, 123456u, 4294967295u})
+    {
+        const float height = random_floor_height(seed);
+        EXPECT_EQ(height, random_floor_height(seed)) << "seed " << seed;
+        EXPECT_TRUE(validate_floor_height(height));
+    }
+
+    // Разные семена дают разные высоты: генерация не вырожденная.
+    EXPECT_NE(random_floor_height(0), random_floor_height(1));
+
+    // Границы и ноль принимаются (ТЗ, критерий 27: фиксированные -10.0, 0.0, 10.0).
+    EXPECT_TRUE(validate_floor_height(-10.0f));
+    EXPECT_TRUE(validate_floor_height(0.0f));
+    EXPECT_TRUE(validate_floor_height(10.0f));
+    EXPECT_TRUE(validate_floor_height(2.5f));
+
+    // За границами и вне конечных чисел - отклоняются.
+    EXPECT_FALSE(validate_floor_height(-10.001f));
+    EXPECT_FALSE(validate_floor_height(10.001f));
+    EXPECT_FALSE(validate_floor_height(std::numeric_limits<float>::quiet_NaN()));
+    EXPECT_FALSE(validate_floor_height(std::numeric_limits<float>::infinity()));
+    EXPECT_FALSE(validate_floor_height(-std::numeric_limits<float>::infinity()));
+}
+
+// Персонаж при высоте пола (ТЗ, 1.2, критерий 27): стопы на уровне пола при любой
+// его высоте, глаза над полом на eye_height, ходьба держит персонажа на полу.
+TEST(FloorHeight, CharacterStandsOnFloor)
+{
+    for (const double floor : {-10.0, -2.5, 0.0, 2.5, 10.0})
+    {
+        SCOPED_TRACE(std::format("floor at {:.2f} m", floor));
+
+        Character character;
+        character.floor_height = floor;
+        character.position = osg::Vec3d(0.0, floor, 0.0);
+
+        // Секунда ходьбы вдоль +X: стопы остаются на полу.
+        character.update(1.0, osg::Vec3d(1.0, 0.0, 0.0));
+        EXPECT_DOUBLE_EQ(character.position[1], floor);
+        EXPECT_NEAR(character.position[0], Character::walk_speed, 1e-12);
+
+        // Глаза - над точкой стояния на eye_height.
+        const osg::Vec3d eyes = character.head().getTrans();
+        EXPECT_NEAR(eyes[1], floor + Character::eye_height, 1e-12);
+    }
+}
+
+// Камера при высоте пола (ТЗ, 1.2, критерий 27): поза любого связанного вида
+// смещается вместе с точкой глаз на ту же величину - мировые координаты
+// согласованы с высотой пола, рассогласования нет. Для первого вида поза
+// побитово равна позе глаз.
+TEST(FloorHeight, CameraPoseShiftsWithFloor)
+{
+    constexpr double    kShift = -3.7;       // произвольное значение внутри диапазона
+    const osg::Matrixd  eyes0 = test::kLevelHead;                                  // взгляд вдоль +X
+    const osg::Matrixd  eyesF = test::makePose(0.0, 1.6 + kShift, 0.0, 0.0, 0.0, 0.0);
+
+    // Поза с поднятой на _dy вертикалью.
+    const auto shifted = [](const osg::Matrixd& _pose, double _dy)
+    {
+        osg::Matrixd result = _pose;
+        result(3, 1) += _dy;
+        return result;
+    };
+
+    for (const double view : {0.0, 1.0, 2.0})    // первый вид, третий вид, орбитальная камера
+    {
+        SCOPED_TRACE(std::format("view {}", view));
+
+        test::Stand stand0;
+        test::Stand standF;
+        const test::Run run0 = stand0.settle(eyes0, 1.0 / 60.0, view);
+        const test::Run runF = standF.settle(eyesF, 1.0 / 60.0, view);
+
+        const osg::Matrixd expected = shifted(run0.last.output.pose, kShift);
+        EXPECT_LE(test::matrixDifference(runF.last.output.pose, expected), 1e-12);
     }
 }

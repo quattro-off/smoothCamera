@@ -18,12 +18,14 @@ Vector3     to_raylib(const osg::Vec3d& _v);
 Camera3D     make_camera(const osg::Matrixd& _pose, double _fovy = camera_fovy);
 
 // Ограничивает положение камеры пределами, в которых ей разрешено находиться:
-// по горизонтали - в пределах поверхности, по высоте - от min_height до max_height.
+// по горизонтали - в пределах поверхности, по высоте - от _floor_height + min_height
+// до _floor_height + max_height: высоты камеры считаются относительно пола сцены (ТЗ, 1.2).
 // Ориентация не меняется.
-osg::Matrixd   limit_pose(const osg::Matrixd& _pose);
+osg::Matrixd   limit_pose(const osg::Matrixd& _pose, double _floor_height);
 
 // Случайная поза в разрешённых пределах: камера стоит в случайном месте над полом
-// и смотрит в случайную точку над полом.
-osg::Matrixd   random_pose(std::mt19937& _rng);
+// на высоте _floor_height и смотрит в случайную точку над этим полом.
+// Крена нет: в свободной камере Roll всегда ноль (ТЗ, 1.1).
+osg::Matrixd   random_pose(std::mt19937& _rng, double _floor_height);
 
 #endif

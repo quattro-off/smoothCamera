@@ -9,7 +9,8 @@
 
 
 
-// Панель поверх 3D-сцены: поля позы камеры и кнопки Apply, Random и Follow.
+// Панель поверх 3D-сцены: поля позы камеры (X, Y, Z, Yaw, Pitch) и кнопки Apply, Random.
+// Показывается только в режиме свободной камеры (ТЗ, 1.1): крена нет - поле Roll удалено.
 struct PosePanel
 {
     enum class Action
@@ -17,10 +18,9 @@ struct PosePanel
         none,
         apply,      // нажата Apply: применить позу из полей
         random,     // нажата Random: показать и применить случайную позу
-        follow,     // нажата Follow: вернуть камеру от позы панели к персонажу
     };
 
-    static constexpr std::size_t     field_count = 6;      // x, y, z, yaw, pitch, roll
+    static constexpr std::size_t     field_count = 5;      // x, y, z, yaw, pitch
 
     void            set_pose(const osg::Matrixd& _pose);
     osg::Matrixd    pose() const;
@@ -35,7 +35,7 @@ private:
         float       value = 0.f;
     };
 
-    // Поля в порядке: x, y, z, yaw, pitch, roll
+    // Поля в порядке: x, y, z, yaw, pitch
     std::array<Field, field_count>    fields;
     int                             active_field = -1;    // поле в режиме ввода или -1
 

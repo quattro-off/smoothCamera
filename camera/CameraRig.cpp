@@ -149,6 +149,14 @@ ScalarBounds distance_bounds(const CameraConfig& _config)
     return ScalarBounds{_config.free_min_distance, _config.free_max_distance};
 }
 
+// The pitch bounds of the independent free camera (TZ, 1.1): the limit is strictly below 90 degrees.
+ScalarBounds free_camera_pitch_bounds(const CameraConfig& _config)
+{
+    const double limit = _config.free_camera_pitch_limit * rad_in_deg;
+
+    return ScalarBounds{-limit, limit};
+}
+
 // The smallest of the view and aim durations: sets the cap on the carried speed (5.4).
 double min_duration(const CameraConfig& _config)
 {
@@ -583,6 +591,100 @@ void step_free(ScalarTransitionState& _channel, double _delta, double _per_unit,
     restart(_channel, target, path > 0.0 ? _per_unit * path : _stop_duration, speed_cap / _per_unit);
 }
 
+// The horizontal basis from the free camera yaw (TZ, 6): the look projected onto the floor
+// and its right side. The pitch does not tilt either axis, so the WASD movement stays horizontal.
+void free_camera_basis(double _yaw, osg::Vec3d& _forward, osg::Vec3d& _right)
+{
+    const double sin_yaw = std::sin(_yaw);
+    const double cos_yaw = std::cos(_yaw);
+
+    _forward = osg::Vec3d(cos_yaw, 0.0, sin_yaw);
+    _right = osg::Vec3d(-sin_yaw, 0.0, cos_yaw);
+}
+
+// Direct movement and turning of the independent free camera (TZ, 1.1): linear motion at the
+// configured speed with no acceleration, no inertia and no lag; the summed direction is
+// normalized, so a diagonal is no faster than one axis. The mouse turns yaw and pitch within
+// the pitch limit; roll is never stored and stays zero.
+void step_free_camera(CameraState& _state, const CameraConfig& _config, const CameraInput& _input, double _dt)
+{
+    FreeCameraState& camera = _state.free_camera;
+
+    const double sensitivity = _config.free_camera_mouse_sensitivity;
+    camera.yaw += _input.mouse_delta.x * sensitivity;
+
+    const ScalarBounds pitch = free_camera_pitch_bounds(_config);
+    camera.pitch = std::clamp(camera.pitch - _input.mouse_delta.y * sensitivity, pitch.minimum, pitch.maximum);
+
+    osg::Vec3d forward;
+    osg::Vec3d right;
+    free_camera_basis(camera.yaw, forward, right);
+
+    const osg::Vec3d direction(forward * _input.move_forward + right * _input.move_right
+                               + osg::Vec3d(0.0, _input.move_up, 0.0));
+
+    const double length = direction.length();
+    if (length > 0.0)
+        camera.position += direction * (_config.free_camera_move_speed * _dt / length);
+}
+
+// Entering the independent free camera (TZ, 1.1): the initial pose is the current actual camera
+// pose and the field of view is kept constant. The panel trip is cancelled; the character camera
+// keeps its own state and the character itself is not touched.
+void enter_free_camera(CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const osg::Vec3d& _look)
+{
+    FreeCameraState& camera = _state.free_camera;
+    const ScalarBounds pitch = free_camera_pitch_bounds(_config);
+
+    if (_state.has_last)
+    {
+        camera.position = _state.last_pose.getTrans();
+        camera.yaw = _state.last_angles[0];
+        camera.pitch = std::clamp(_state.last_angles[1], pitch.minimum, pitch.maximum);
+        camera.fovy = fov_from_tangent(_state.last_tan_half_fov);
+    }
+    else
+    {
+        // Before the first output: the eye pose and the field of view of the third person.
+        camera.position = _eyes.getTrans();
+        camera.yaw = _look[0];
+        camera.pitch = std::clamp(_look[1], pitch.minimum, pitch.maximum);
+        camera.fovy = _config.fov_third;
+    }
+
+    camera.active = true;
+    _state.panel.active = false;
+    _state.panel.returning_to_character = false;
+}
+
+// Leaving the independent free camera (TZ, 1.1): control returns to the character camera,
+// which computes its pose by its own rules. The character state is not touched.
+void leave_free_camera(CameraState& _state)
+{
+    _state.free_camera.active = false;
+    _state.panel.active = false;
+    _state.panel.returning_to_character = false;
+}
+
+// The pose trip inside the free camera ends (TZ, 5.10, 1.1): the reached pose becomes the
+// free camera state. On a cancel by direct input the channels hold the pose reached so far;
+// on a completed trip they hold the target. Roll is not taken: it stays zero.
+void absorb_panel_into_free_camera(CameraState& _state, const CameraConfig& _config, bool _finished)
+{
+    PanelTransitionState& panel = _state.panel;
+    const ScalarBounds pitch = free_camera_pitch_bounds(_config);
+
+    FreeCameraState& camera = _state.free_camera;
+    camera.position = osg::Vec3d(panel.channels[channel_x].value, panel.channels[channel_y].value,
+                                 panel.channels[channel_z].value);
+    camera.yaw = panel.channels[channel_yaw].value;
+    camera.pitch = std::clamp(panel.channels[channel_pitch].value, pitch.minimum, pitch.maximum);
+    camera.fovy = _finished ? panel.target_fovy : fov_from_tangent(panel.channels[channel_tan].value);
+
+    panel.active = false;
+    panel.returning_to_character = false;
+}
+
 void step_panel(CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const osg::Vec3d& _look, double _dt)
 {
     PanelTransitionState& panel = _state.panel;
@@ -657,7 +759,12 @@ void accept_targets(CameraState& _state, const CameraConfig& _config, const osg:
     set_view_goal(_state, _config, _input.view_target, _look);
     set_aim_goal(_state, _config, _input.aim_target);
 
-    // The free camera channel increments act while the view target is the free camera or view is above 1.
+    // The independent free camera mode is separated from the character camera: the orbit
+    // channel increments do not act while it is on.
+    if (_state.free_camera.active)
+        return;
+
+    // The orbit camera channel increments act while the view target is the orbit camera or view is above 1.
     if (_state.view_goal != free_camera && !(_state.view.value > third_person))
         return;
 
@@ -672,6 +779,9 @@ bool moving(const CameraState& _state)
 {
     if (_state.panel.active)
         return any_active(_state.panel.channels);
+
+    if (_state.free_camera.active)
+        return false;                      // the free camera moves directly: no segments run in it
 
     return _state.view.active || _state.aim.active
         || (_state.view.value > third_person
@@ -732,6 +842,20 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 
         position = output.pose.getTrans();
     }
+    else if (_state.free_camera.active)
+    {
+        // The independent free camera (TZ, 1.1): the pose is built from the state directly.
+        // Roll is always zero, the field of view is constant, obstacles are not checked.
+        const FreeCameraState& camera = _state.free_camera;
+
+        output.pose = osg::matrixFromEuler(camera.position[0], camera.position[1], camera.position[2],
+                                camera.yaw * deg_in_rad, camera.pitch * deg_in_rad, 0.0);
+        output.fovy = camera.fovy;
+        output.sensitivity = 1.0;
+        _tan_half_fov = std::tan(camera.fovy * 0.5 * rad_in_deg);
+        _angles = osg::Vec3d(camera.yaw, camera.pitch, 0.0);
+        position = output.pose.getTrans();
+    }
     else
     {
         const Placement placement = place(_state, _config, _eyes, _look);
@@ -758,15 +882,21 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
     output.moving = moving(_state);
 
     // Hiding the body (5.9): two thresholds keep visibility from flickering.
-    const double distance = (position - eyes).length();
-    if (_changes)
+    // The independent free camera is separated from the character: the frozen character is shown.
+    if (_state.free_camera.active)
+        output.hide_body = false;
+    else
     {
-        if (distance < _config.hide_body_on_distance)
-            _state.hide_body = true;
-        else if (distance > _config.hide_body_off_distance)
-            _state.hide_body = false;
+        const double distance = (position - eyes).length();
+        if (_changes)
+        {
+            if (distance < _config.hide_body_on_distance)
+                _state.hide_body = true;
+            else if (distance > _config.hide_body_off_distance)
+                _state.hide_body = false;
+        }
+        output.hide_body = _state.hide_body;
     }
-    output.hide_body = _state.hide_body;
 
     return output;
 }
@@ -800,6 +930,7 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         {free_pitch_stop_duration, "free_pitch_stop_duration"},
         {free_distance_stop_duration, "free_distance_stop_duration"},
         {free_swing_speed, "free_swing_speed"},
+        {free_camera_move_speed, "free_camera_move_speed"},
         {collision_radius, "collision_radius"},
         {panel_speed, "panel_speed"},
         {panel_angular_speed, "panel_angular_speed"},
@@ -814,11 +945,13 @@ std::expected<void, ConfigError> CameraConfig::validate() const
             return fail(field.name, "must be finite and positive");
     }
 
-    // Halflife times and the margin may be zero: this disables the corresponding smoothing.
+    // Halflife times, the margin and the mouse sensitivity may be zero: this disables the
+    // corresponding smoothing or the mouse rotation.
     const Field nonnegative[] = {
         {follow_position_halflife, "follow_position_halflife"},
         {collision_release_halflife, "collision_release_halflife"},
         {collision_margin, "collision_margin"},
+        {free_camera_mouse_sensitivity, "free_camera_mouse_sensitivity"},
     };
     for (const Field& field : nonnegative)
     {
@@ -867,6 +1000,8 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         return fail("collision_margin", "must not exceed collision_radius");
     if (!(free_pitch_limit > 0.0 && free_pitch_limit < 90.0))
         return fail("free_pitch_limit", "must be between 0 and 90 degrees");
+    if (!(free_camera_pitch_limit > 0.0 && free_camera_pitch_limit < 90.0))
+        return fail("free_camera_pitch_limit", "must be between 0 and 90 degrees");
     if (!(free_min_distance > 0.0 && free_min_distance <= free_max_distance))
         return fail("free_min_distance", "must be positive and not greater than free_max_distance");
     if (!(panel_min_duration <= panel_max_duration))
@@ -918,7 +1053,38 @@ CameraOutput CameraRig::update(const CameraInput& _input)
     const osg::Vec3d look(look_degrees * rad_in_deg);
 
     if (changes)
+    {
+        // The independent free camera mode (TZ, 1.1): the entry takes the current actual camera
+        // pose, the exit returns control to the character camera. Neither touches the character.
+        if (_input.free_camera != state.free_camera.active)
+        {
+            if (_input.free_camera)
+                enter_free_camera(state, config_, _input.eyes, look);
+            else
+                leave_free_camera(state);
+        }
+
+        if (state.free_camera.active && state.panel.active)
+        {
+            // Direct input during the pose trip: the trip is cancelled and the camera continues
+            // from the pose it had reached - the movement is not held up by the trip (TZ, 1.1).
+            const bool riding = _input.move_forward != 0.0 || _input.move_right != 0.0
+                || _input.move_up != 0.0 || _input.mouse_delta.x != 0.0 || _input.mouse_delta.y != 0.0;
+            if (riding)
+                absorb_panel_into_free_camera(state, config_, false);
+        }
+
         step_time(state, config_, _input.eyes, look, dt);
+
+        if (state.free_camera.active)
+        {
+            step_free_camera(state, config_, _input, dt);
+
+            // The trip ended on its own: its target pose becomes the free camera state (TZ, 5.10).
+            if (state.panel.active && !any_active(state.panel.channels))
+                absorb_panel_into_free_camera(state, config_, true);
+        }
+    }
 
     osg::Vec3d angles;
     double tan_half_fov = 0.0;
@@ -1059,9 +1225,15 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
     double tan_half_fov = 0.0;
     output_ = evaluate(state, config_, _eyes, state.previous_pose_angles * rad_in_deg, 0.0, CollisionCast(), true, angles, tan_half_fov);
 
-    // Hiding the body is recomputed at once from the new target pose.
-    state.hide_body = (output_.pose.getTrans() - eyes).length() < config_.hide_body_on_distance;
-    output_.hide_body = state.hide_body;
+    // Hiding the body is recomputed at once from the new target pose; the independent free
+    // camera keeps showing the frozen character.
+    if (state.free_camera.active)
+        output_.hide_body = false;
+    else
+    {
+        state.hide_body = (output_.pose.getTrans() - eyes).length() < config_.hide_body_on_distance;
+        output_.hide_body = state.hide_body;
+    }
 
     state.last_pose = output_.pose;
     state.last_angles = angles;
@@ -1084,6 +1256,10 @@ std::expected<void, ConfigError> CameraRig::set_config(const CameraConfig& _conf
     // an active one - in the next update(), by the crossing rule.
     rest_within(state_.free_pitch, pitch_bounds(config_));
     rest_within(state_.free_distance, distance_bounds(config_));
+
+    // The free camera pitch stays within the new limit.
+    const ScalarBounds camera_pitch = free_camera_pitch_bounds(config_);
+    state_.free_camera.pitch = std::clamp(state_.free_camera.pitch, camera_pitch.minimum, camera_pitch.maximum);
 
     return {};
 }

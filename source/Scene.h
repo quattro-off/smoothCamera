@@ -32,11 +32,19 @@ struct Scene
     static constexpr float           min_radius = 0.3f;      // m
     static constexpr float           max_radius = 0.8f;      // m
 
-    explicit Scene(std::uint32_t _seed, float _floor_height = 0.f);
+    // Сцена со случайной высотой пола: генерируется один раз при создании,
+    // равномерно [-10.0, 10.0] м (ТЗ, 1.2); в течение жизни сцены неизменна.
+    explicit Scene(std::uint32_t _seed);
+    // Сцена с фиксированной высотой пола - для тестов и воспроизводимых сцен (ТЗ, 1.2).
+    Scene(std::uint32_t _seed, float _floor_height);
     ~Scene();
 
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
+
+    // Высота пола сцены (y), м: сгенерирована один раз при создании (ТЗ, 1.2),
+    // в течение жизни сцены не изменяется.
+    float               floor_height() const;
 
     void            draw() const;    // вызывается между BeginMode3D и EndMode3D
 
@@ -51,7 +59,7 @@ private:
     // Основание на y = -0.5, верх на y = +0.5.
     Model               box {};
     std::vector<Box>    boxes;
-    float               floor_height = 0.f;    // м, высота пола (y); боксы и персонаж стоят на ней
+    float               floor_height_ = 0.f;   // м, высота пола (y); боксы и персонаж стоят на ней
 
 };
 
