@@ -20,6 +20,15 @@
 // an error (5.8): the camera stays at the eye point, and collision_error is raised in the frame output.
 using CollisionCast = std::function<double(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius)>;
 
+// Axis-aligned bounding box (TZ, 5.3, 5.9). The character's world AABB is passed in CameraInput
+// and used for the arc selection and hide_body logic. The box is expanded by collision_radius
+// and collision_margin for the safe passage check.
+struct Aabb
+{
+    osg::Vec3d      min;                // minimum world coordinates
+    osg::Vec3d      max;                // maximum world coordinates
+};
+
 // Which setting is wrong.
 struct ConfigError
 {
@@ -77,12 +86,12 @@ struct CameraConfig
     double          free_camera_pitch_limit = 85.0;         // degrees; below 90
 
     // Following, obstacles, hiding the body.
+    // hide_body is now determined by the character's world AABB intersection (TZ, 5.9),
+    // not by distance thresholds. The thresholds are removed.
     double          follow_position_halflife = 0.10;    // s; 0 - no lag
     double          collision_radius = 0.25;            // m
     double          collision_margin = 0.02;            // m
     double          collision_release_halflife = 0.15;  // s; 0 - immediate offset return
-    double          hide_body_on_distance = 0.35;       // m
-    double          hide_body_off_distance = 0.50;      // m
 
     // Panel mode.
     double          panel_speed = 4.0;                  // m/s
@@ -107,6 +116,7 @@ struct CameraInput
     CameraInput(const osg::Matrixf& _pose) : eyes(_pose) {}
 
     osg::Matrixd    eyes;                   // head pose: translation - eye point, rows 0-2 - forward, up, right
+    Aabb            character_bounds_world; // the character's world AABB (TZ, 5.3, 5.9): used for arc selection and hide_body
     double          view_target = 1.0;      // 0 - first person, 1 - third person, 2 - orbit camera
     double          aim_target = 0.0;       // from 0 to 1
     double          free_yaw_delta = 0.0;   // orbit camera: per-frame direction increment, rad

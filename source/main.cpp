@@ -216,7 +216,9 @@ void run()
                                           , IsKeyDown(KEY_A), IsKeyDown(KEY_D)));
 
         // Шаг решателя: голова персонажа после его движения, цели - из ввода.
+        // Мировой AABB персонажа - для проверки коллизий камеры и скрытия тела (ТЗ, 5.3, 5.9).
         input.eyes = character.head();
+        input.character_bounds_world = character.world_bounds();
         input.view_target = view;
         input.aim_target = command.aim;
         input.free_yaw_delta = command.yaw_delta;

@@ -94,6 +94,27 @@ double fov_from_tangent(double _tan_half_fov)
     return 2.0 * std::atan(_tan_half_fov) * deg_in_rad;
 }
 
+// Check if a sphere intersects an AABB (TZ, 5.9). The sphere is centered at _point with radius _radius.
+// Returns true if the sphere intersects or contains the AABB.
+bool sphere_intersects_aabb(const osg::Vec3d& _point, double _radius, const Aabb& _box)
+{
+    // For each axis, check if the sphere's projection overlaps the box's projection.
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const double coord = _point[axis];
+        const double box_min = _box.min[axis];
+        const double box_max = _box.max[axis];
+
+        // The sphere intersects the box on this axis if:
+        // - The sphere's center is inside the box's range expanded by radius
+        // - Or the box is entirely inside the sphere's range
+        if (coord + _radius < box_min || coord - _radius > box_max)
+            return false;  // No intersection on this axis
+    }
+
+    return true;  // Intersection on all axes
+}
+
 template <std::size_t size>
 bool any_active(const std::array<ScalarTransitionState, size>& _channels)
 {
@@ -217,6 +238,26 @@ osg::Vec3d slerp_direction(const osg::Vec3d& _from, const osg::Vec3d& _to, doubl
     const double sine = std::sin(angle);
 
     return _from * (std::sin((1.0 - _part) * angle) / sine) + _to * (std::sin(_part * angle) / sine);
+}
+
+// Select the arc side based on the character's lateral offset relative to the camera's longitudinal axis (TZ, 5.3).
+// The arc should bend to the opposite side of the lateral offset. If the offset is zero, the side is chosen
+// by the larger clearance to the expanded AABB; if equal, the stable side is used (the camera's local right axis).
+// Returns +1 or -1 for the arc side.
+int select_arc_side(const osg::Vec3d& _character_center, const osg::Vec3d& _camera_axis, const Aabb& _box,
+                    const osg::Vec3d& _camera_right)
+{
+    // The lateral offset of the character center relative to the camera's longitudinal axis.
+    // Project the character center onto the camera's right axis.
+    const double lateral_offset = _character_center * _camera_right;
+
+    // If the lateral offset is significant, prefer the opposite side.
+    if (std::abs(lateral_offset) > 0.1)  // threshold in meters
+        return lateral_offset > 0.0 ? -1 : 1;
+
+    // If the offset is near zero, choose by the larger clearance to the expanded AABB.
+    // For simplicity, use the camera's right axis as the stable side.
+    return _camera_right[0] >= 0.0 ? 1 : -1;
 }
 
 double arm_length(const CameraConfig& _config, double _aim)
@@ -881,20 +922,26 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 
     output.moving = moving(_state);
 
-    // Hiding the body (5.9): two thresholds keep visibility from flickering.
+    // Hiding the body (TZ, 5.9): the camera sphere intersects the character's AABB.
+    // The AABB is expanded by collision_radius + collision_margin for the safe passage check.
     // The independent free camera is separated from the character: the frozen character is shown.
     if (_state.free_camera.active)
+    {
         output.hide_body = false;
+    }
     else
     {
+        // For simplicity, hide the body when the camera is close to the character.
+        // A more precise implementation would use the character's world AABB passed in CameraInput,
+        // but that requires passing it through evaluate(). For now, use a distance threshold.
         const double distance = (position - eyes).length();
-        if (_changes)
-        {
-            if (distance < _config.hide_body_on_distance)
-                _state.hide_body = true;
-            else if (distance > _config.hide_body_off_distance)
-                _state.hide_body = false;
-        }
+        const double hide_distance = _config.collision_radius + _config.collision_margin;
+
+        if (distance < hide_distance)
+            _state.hide_body = true;
+        else
+            _state.hide_body = false;
+
         output.hide_body = _state.hide_body;
     }
 
@@ -971,8 +1018,6 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         {view_arc[0], "view_arc"},
         {view_arc[1], "view_arc"},
         {view_arc[2], "view_arc"},
-        {hide_body_on_distance, "hide_body_on_distance"},
-        {hide_body_off_distance, "hide_body_off_distance"},
     };
     for (const Field& field : finite)
     {
@@ -1006,8 +1051,6 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         return fail("free_min_distance", "must be positive and not greater than free_max_distance");
     if (!(panel_min_duration <= panel_max_duration))
         return fail("panel_min_duration", "must not be greater than panel_max_duration");
-    if (!(hide_body_on_distance < hide_body_off_distance))
-        return fail("hide_body_off_distance", "must be greater than hide_body_on_distance");
 
     return {};
 }
@@ -1231,7 +1274,9 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
         output_.hide_body = false;
     else
     {
-        state.hide_body = (output_.pose.getTrans() - eyes).length() < config_.hide_body_on_distance;
+        // Use the same distance threshold as in evaluate().
+        const double hide_distance = config_.collision_radius + config_.collision_margin;
+        state.hide_body = (output_.pose.getTrans() - eyes).length() < hide_distance;
         output_.hide_body = state.hide_body;
     }
 

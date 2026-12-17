@@ -69,6 +69,27 @@ osg::Matrixd Character::head() const
                                  , head_yaw * deg_in_rad, head_pitch * deg_in_rad, 0.0);
 }
 
+Aabb Character::world_bounds() const
+{
+    // Мировой AABB персонажа: охватывает всё тело в мировых координатах.
+    // Тело - прямоугольник высотой height, шириной body_width, глубиной body_width.
+    // Центр тела - на position, высота от floor_height до floor_height + height.
+    // Поворот корпуса не влияет на AABB (приближённо: охватывающий мировой AABB).
+
+    const double half_width = body_width * 0.5;
+    const double half_height = height * 0.5;
+
+    // Минимальные и максимальные координаты в мировых осях.
+    const double min_x = position[0] - half_width;
+    const double max_x = position[0] + half_width;
+    const double min_y = floor_height;
+    const double max_y = floor_height + height;
+    const double min_z = position[2] - half_width;
+    const double max_z = position[2] + half_width;
+
+    return Aabb{{min_x, min_y, min_z}, {max_x, max_y, max_z}};
+}
+
 osg::Vec3d move_direction(const osg::Matrixd& _camera, bool _forward, bool _back, bool _left, bool _right)
 {
     // Оси камеры в осях проекта - строки матрицы поворота (как в make_camera).

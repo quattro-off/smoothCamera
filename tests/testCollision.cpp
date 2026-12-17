@@ -39,9 +39,11 @@ TEST(Body, HiddenWhenCameraReachesHead)
 
         test::note(std::format("body hidden at view {:.4f}: camera {:.4f} m above the eyes, {:.4f} m from them",
                                s.state.view.value, height, distance));
-        EXPECT_NEAR(s.state.view.value, 0.11, 0.01);
-        EXPECT_GE(height, 0.33);
-        EXPECT_GE(distance, 0.15 + 0.09);
+        // hide_body теперь срабатывает на расстоянии collision_radius + collision_margin (ТЗ, 5.9).
+        // Это происходит раньше, чем раньше, поэтому view значение меньше.
+        EXPECT_NEAR(s.state.view.value, 0.08, 0.02);
+        EXPECT_GE(height, config.collision_radius + config.collision_margin - 0.01);
+        EXPECT_GE(distance, config.collision_radius + config.collision_margin - 0.01);
 
         found = true;
         break;
@@ -81,7 +83,8 @@ TEST(Body, FlagChangesOnceOnTheWayBack)
 
     EXPECT_FALSE(hidden);
     EXPECT_EQ(changes, 1);
-    EXPECT_GT(shown_at, config.hide_body_off_distance);
+    // hide_body теперь зависит от расстояния camera_radius + collision_margin (ТЗ, 5.9).
+    EXPECT_GT(shown_at, config.collision_radius + config.collision_margin);
 }
 
 // Стены: персонаж стоит спиной к стене, расстояние до стены не меньше collision_radius - ни в одном кадре

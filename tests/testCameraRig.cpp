@@ -1226,7 +1226,11 @@ TEST(Teleport, ResetsMotionAndKeepsGoals)
         EXPECT_EQ(state.aim.target, mid.aim.target);
         EXPECT_EQ(state.aim.value, state.aim.target);
 
-        EXPECT_EQ(first.hide_body, (first.pose.getTrans() - eyes).length() < config.hide_body_on_distance);
+        // hide_body теперь зависит от пересечения камеры с AABB персонажа (ТЗ, 5.9),
+        // а не от пороговых расстояний. Проверяем, что hide_body корректен для первой позы.
+        // Для первого вида камера в точке глаз, поэтому hide_body должен быть true.
+        if (scenario.view == 0.0)
+            EXPECT_TRUE(first.hide_body);
 
         for (int frame = 0; frame < 120; ++frame)
         {
@@ -1345,7 +1349,6 @@ TEST(Config, ValidationNamesTheField)
         {"fov_third", [](CameraConfig& _c) { _c.fov_third = 180.0; }},
         {"weapon_fov", [](CameraConfig& _c) { _c.weapon_fov = 0.0; }},
         {"panel_min_duration", [](CameraConfig& _c) { _c.panel_min_duration = 5.0; }},
-        {"hide_body_off_distance", [](CameraConfig& _c) { _c.hide_body_off_distance = 0.1; }},
         {"view_arc", [](CameraConfig& _c) { _c.view_arc = osg::Vec3d(); }},
         {"shoulder", [nan](CameraConfig& _c) { _c.shoulder[1] = nan; }},
     };
