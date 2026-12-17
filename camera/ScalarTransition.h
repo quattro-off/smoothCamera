@@ -3,22 +3,22 @@
 
 #include <optional>
 
-// Состояние одного скалярного канала: величина идёт к цели по отрезку с сохранением скорости.
-// Обычная копируемая структура без скрытых часов и глобального состояния: её можно сохранить
-// и восстановить посреди отрезка.
+// State of one scalar channel: the quantity travels to the target along a segment, preserving velocity.
+// A plain copyable structure without hidden clocks or global state: it can be saved
+// and restored in the middle of a segment.
 struct ScalarTransitionState
 {
     double value{};
-    double velocity{};           // в единицах величины в секунду
+    double velocity{};           // in quantity units per second
     double target{};
-    double start_value{};        // значение в начале текущего отрезка
-    double start_velocity{};     // скорость в начале текущего отрезка, уже ограниченная
-    double duration{};           // с
-    double elapsed{};            // с
+    double start_value{};        // value at the start of the current segment
+    double start_velocity{};     // velocity at the start of the current segment, already capped
+    double duration{};           // s
+    double elapsed{};            // s
     bool active{};
 };
 
-// Диапазон канала. Передаётся решателю при каждом update(): сам решатель диапазонов каналов не знает.
+// Channel range. Passed to the solver at every update(): the solver itself knows nothing about channel ranges.
 struct ScalarBounds
 {
     double minimum;
@@ -27,28 +27,28 @@ struct ScalarBounds
 
 enum class ScalarTransitionResult
 {
-    unchanged,      // нечего делать: нет активного отрезка, цель та же или шаг времени нулевой
-    advanced,       // отрезок начат или продвинут
-    completed,      // отрезок пройден: значение равно цели точно, скорость нулевая
-    boundary_hit,   // траектория впервые достигла границы диапазона внутри шага
-    invalid_input   // некорректный вход; состояние не изменилось
+    unchanged,      // nothing to do: no active segment, the target is the same, or the time step is zero
+    advanced,       // the segment was started or advanced
+    completed,      // the segment was completed: the value equals the target exactly, velocity is zero
+    boundary_hit,   // the trajectory reached the range boundary for the first time inside the step
+    invalid_input   // invalid input; state was not changed
 };
 
-// Решатель одной скалярной величины (ТЗ, 5.4.1). Не знает о камере, персонаже и raylib:
-// длительность отрезка и предел начальной скорости выбирает вызывающий код.
+// Solver of one scalar quantity (TZ, 5.4.1). Knows nothing about the camera, character, or raylib:
+// the segment duration and the initial speed cap are chosen by the calling code.
 class ScalarTransition
 {
 public:
-    // Новая цель. Цель, равная уже установленной, отрезок не перезапускает. Отрезок начинается
-    // от текущих значения и скорости; начальная скорость ограничивается _max_initial_speed.
-    // Если цель совпала со значением при нулевой скорости, отрезок завершается сразу; при ненулевой
-    // скорости нужна положительная длительность торможения.
+    // New target. A target equal to the already installed one does not restart the segment. The segment starts
+    // from the current value and velocity; the initial velocity is capped by _max_initial_speed.
+    // If the target coincides with the value at zero velocity, the segment completes at once; at nonzero
+    // velocity a positive braking duration is needed.
     static ScalarTransitionResult  set_target(ScalarTransitionState& _state, double _target, double _duration, double _max_initial_speed);
 
-    // Шаг времени. Для ограниченного канала проверяется вся непрерывная траектория за шаг:
-    // при первом пересечении границы значение останавливается точно на ней, а остаток шага отбрасывается.
-    // Цель вне диапазона предварительно ограничивается. Цель может двигаться: вызывающий код
-    // обновляет её до вызова, и формулы дают движение относительно текущей цели.
+    // Time step. For a bounded channel the whole continuous trajectory over the step is checked:
+    // at the first crossing of the boundary the value stops exactly on it, and the rest of the step is discarded.
+    // A target outside the range is clamped first. The target may move: the calling code
+    // updates it before the call, and the formulas give motion relative to the current target.
     static ScalarTransitionResult  update(ScalarTransitionState& _state, double _dt, std::optional<ScalarBounds> _bounds = std::nullopt);
 };
 

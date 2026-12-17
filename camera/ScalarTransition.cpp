@@ -5,14 +5,14 @@
 namespace
 {
 
-// Точность поиска момента пересечения границы: половина интервала после такого числа делений.
+// Accuracy of finding the boundary crossing moment: half the interval after this many bisections.
 constexpr int       bisection_steps = 60;
 
-// Доля пути, ближе которой к концу отрезок считается пройденным: шаги времени складываются с погрешностью
-// округления, и накопленное время может не дотянуться до длительности на несколько ulp.
+// The path share closer to which the segment is considered completed: time steps are summed with rounding
+// error, and the accumulated time may fall short of the duration by a few ulp.
 constexpr double    completion_epsilon = 1e-9;
 
-// Базисные функции отрезка: h задаёт путь к цели, g - движение по начальной скорости.
+// The segment basis functions: h gives the path to the target, g - motion along the initial velocity.
 double h(double _s)
 {
     return _s * _s * (3.0 - 2.0 * _s);
@@ -40,7 +40,7 @@ bool finite_state(const ScalarTransitionState& _state)
         && std::isfinite(_state.duration) && std::isfinite(_state.elapsed);
 }
 
-// Завершает канал: значение равно цели, скорость нулевая.
+// Completes the channel: the value equals the target, velocity is zero.
 ScalarTransitionResult complete(ScalarTransitionState& _state, double _target)
 {
     _state.target = _target;
@@ -51,7 +51,7 @@ ScalarTransitionResult complete(ScalarTransitionState& _state, double _target)
     return ScalarTransitionResult::completed;
 }
 
-// Значение и скорость на отрезке в доле пути _s.
+// The value and velocity on the segment at path share _s.
 double value_at(const ScalarTransitionState& _state, double _s)
 {
     return _state.start_value + (_state.target - _state.start_value) * h(_s) + _state.duration * _state.start_velocity * g(_s);
@@ -62,7 +62,7 @@ double velocity_at(const ScalarTransitionState& _state, double _s)
     return ((_state.target - _state.start_value) * h_derivative(_s) + _state.duration * _state.start_velocity * g_derivative(_s)) / _state.duration;
 }
 
-// Доля пути на монотонном отрезке [_from, _to], где траектория равна границе _bound.
+// The path share on the monotone segment [_from, _to] where the trajectory equals the bound _bound.
 double bisect(const ScalarTransitionState& _state, double _from, double _to, double _bound)
 {
     double low = _from;
@@ -85,13 +85,13 @@ double bisect(const ScalarTransitionState& _state, double _from, double _to, dou
 
 struct Crossing
 {
-    double          at;         // доля пути, где траектория впервые выходит за диапазон
-    double          bound;      // граница, которой она достигла
+    double          at;         // path share where the trajectory first leaves the range
+    double          bound;      // the bound it reached
 };
 
-// Первое пересечение границы на участке пути от _from до _to. Производная траектории - квадратный
-// трёхчлен; его корни внутри участка делят его на монотонные части, поэтому выход за границу
-// виден по концам каждой части. Так обнаруживается и выход с возвратом внутрь за один кадр.
+// The first boundary crossing on the path stretch from _from to _to. The trajectory derivative is a
+// quadratic; its roots inside the stretch divide it into monotone parts, so leaving the bound
+// is visible at the ends of each part. This also catches a way out with a return inside within one frame.
 std::optional<Crossing> crossing(const ScalarTransitionState& _state, double _from, double _to, const ScalarBounds& _bounds)
 {
     const double start_value = value_at(_state, _from);
@@ -185,7 +185,7 @@ ScalarTransitionResult ScalarTransition::update(ScalarTransitionState& _state, d
     if (!(_state.duration > 0.0))
         return ScalarTransitionResult::invalid_input;
 
-    // Цель вне диапазона ограничивается диапазоном.
+    // A target outside the range is clamped to the range.
     if (_bounds)
         _state.target = std::clamp(_state.target, _bounds->minimum, _bounds->maximum);
 
@@ -193,10 +193,10 @@ ScalarTransitionResult ScalarTransition::update(ScalarTransitionState& _state, d
     const double elapsed = std::min(_state.elapsed + _dt, _state.duration);
     double to = elapsed / _state.duration;
     if (to >= 1.0 - completion_epsilon)
-        to = 1.0;                     // конец отрезка, до которого не хватило нескольких ulp времени
+        to = 1.0;                     // the segment end, short of a few ulp of time
 
-    // Первое пересечение границы внутри шага: значение останавливается точно на ней,
-    // скорость нулевая, остаток шага для этого канала отбрасывается.
+    // The first boundary crossing inside the step: the value stops exactly on it,
+    // velocity is zero, and the rest of the step for this channel is discarded.
     if (_bounds)
     {
         const std::optional<Crossing> hit = crossing(_state, from, to, *_bounds);

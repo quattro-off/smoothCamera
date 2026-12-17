@@ -4,18 +4,18 @@
 namespace
 {
 
-// Допуск сравнения долей пути: погрешность округления, а не выход за отрезок.
+// Tolerance for comparing path shares: rounding error, not a way past the segment.
 constexpr double    share_epsilon = 1e-12;
 
-// Доли пути, между которыми выполняется условие. Вторая может быть бесконечной.
+// Path shares between which the condition holds. The second one may be infinite.
 struct Span
 {
     double          first;
     double          last;
 };
 
-// Первый момент, когда сфера проходит и по горизонтали (_horizontal), и по высоте (_vertical).
-// Такого момента на отрезке нет - nullopt.
+// The first moment when the sphere passes both horizontally (_horizontal) and vertically (_vertical).
+// No such moment exists on the segment - nullopt.
 std::optional<double> first_contact(const Span& _horizontal, const Span& _vertical)
 {
     const double contact = std::max(_horizontal.first, _vertical.first);
@@ -26,21 +26,21 @@ std::optional<double> first_contact(const Span& _horizontal, const Span& _vertic
     return std::clamp(contact, 0.0, 1.0);
 }
 
-// Доли пути, между которыми сфера радиуса _sphere пересекается по высоте с вертикальным
-// отрезком [_low, _top]: её низ не выше _top, а верх не ниже _low. Плоскость - вырожденный
-// отрезок [_top, _top], цилиндр - [0, _top]. Сфера не может оказаться на этой высоте - nullopt.
+// Path shares between which a sphere of radius _sphere intersects vertically with the vertical
+// segment [_low, _top]: its bottom is no higher than _top, and its top is no lower than _low. A plane is
+// the degenerate segment [_top, _top], a cylinder - [0, _top]. If the sphere cannot be at that height - nullopt.
 std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to, double _low, double _top, double _sphere)
 {
     const double bottom = _from[1] - _sphere;
     const double climb = _to[1] - _from[1];
-    const double under = _low - 2.0 * _sphere;              // низ сферы, при котором её верх на уровне _low
+    const double under = _low - 2.0 * _sphere;              // the sphere bottom at which its top is at level _low
 
     Span span {0.0, 1.0};
 
     if (bottom > _top)
     {
         if (!(climb < 0.0))
-            return std::nullopt;                        // сфера выше и не опускается
+            return std::nullopt;                        // the sphere is above and does not descend
 
         span.first = (_top - bottom) / climb;
     }
@@ -50,7 +50,7 @@ std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to
     if (bottom < under)
     {
         if (!(climb > 0.0))
-            return std::nullopt;                        // сфера ниже и не поднимается
+            return std::nullopt;                        // the sphere is below and does not rise
 
         span.first = std::max(span.first, (under - bottom) / climb);
     }
@@ -69,7 +69,7 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
     const double length = path.length();
     const double half = _size * 0.5;
 
-    // Горизонталь: доли пути, между которыми центр сферы проецируется внутрь квадрата пола.
+    // Horizontal: path shares between which the sphere center projects inside the floor square.
     Span square {0.0, 1.0};
 
     for (const int axis : {0, 2})
@@ -77,7 +77,7 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
         if (path[axis] == 0.0)
         {
             if (std::abs(_from[axis]) > half)
-                return length;                          // мимо: по этой оси путь вне пола
+                return length;                          // miss: along this axis the path is off the floor
 
             continue;
         }
@@ -89,7 +89,7 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
         square.last = std::min(square.last, std::max(near, far));
     }
 
-    // Вертикаль: плоскость пола на высоте _floor_y - вырожденный отрезок [_floor_y, _floor_y].
+    // Vertical: the floor plane at height _floor_y - the degenerate segment [_floor_y, _floor_y].
     const std::optional<Span> window = height_window(_from, _to, _floor_y, _floor_y, _radius);
     if (!window)
         return length;
@@ -104,7 +104,7 @@ double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _t
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
 
-    // Вертикаль: поверхность - вырожденный отрезок высоты [_top, _top].
+    // Vertical: the surface - the degenerate height segment [_top, _top].
     const std::optional<Span> window = height_window(_from, _to, _top, _top, _radius);
     if (!window)
         return length;
@@ -120,7 +120,7 @@ double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const o
     const double length = path.length();
     const double reach = _radius + _sphere;
 
-    // Горизонталь: путь центра сферы против окружности радиуса reach вокруг оси.
+    // Horizontal: the sphere center path against the circle of radius reach around the axis.
     const osg::Vec3d start(_from[0] - _axis[0], 0.0, _from[2] - _axis[2]);
     const osg::Vec3d across(path[0], 0.0, path[2]);
     const double quadratic = across * across;
@@ -128,13 +128,13 @@ double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const o
     const double constant = start * start - reach * reach;
     const double discriminant = linear * linear - 4.0 * quadratic * constant;
 
-    // Доли пути входа в окружность и выхода из неё. Старт внутри - вход в нуле.
+    // Path shares of entering and leaving the circle. Starting inside - entry at zero.
     Span circle {0.0, std::numeric_limits<double>::infinity()};
 
     if (quadratic > 0.0)
     {
         if (discriminant < 0.0 && constant > 0.0)
-            return length;                               // мимо: старт снаружи, окружность не пересекается
+            return length;                               // miss: start outside, the circle is not crossed
 
         const double root = std::sqrt(std::max(0.0, discriminant));
         const double near = (-linear - root) / (2.0 * quadratic);
@@ -144,17 +144,17 @@ double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const o
         {
             circle.first = near;
             if (circle.first > 1.0 + share_epsilon)
-                return length;                           // касание за концом отрезка
+                return length;                           // contact beyond the segment end
         }
 
-        // Выход нужен и при старте внутри: сферу может вынести из окружности раньше,
-        // чем она опустится до высоты цилиндра.
+        // The exit is needed even when starting inside: the sphere may leave the circle earlier
+        // than it descends to the cylinder height.
         circle.last = far;
     }
     else if (constant > 0.0)
-        return length;                                   // мимо: путь вертикальный, старт снаружи
+        return length;                                   // miss: the path is vertical, start outside
 
-    // Вертикаль: цилиндр от пола на высоте _floor_y до _floor_y + _height.
+    // Vertical: the cylinder from the floor at height _floor_y to _floor_y + _height.
     const std::optional<Span> window = height_window(_from, _to, _floor_y, _floor_y + _height, _sphere);
     if (!window)
         return length;

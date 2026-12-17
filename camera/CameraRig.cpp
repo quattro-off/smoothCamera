@@ -10,36 +10,36 @@ namespace
 
 constexpr double    pi = std::numbers::pi;
 constexpr double    two_pi = 2.0 * pi;
-constexpr double    rad_in_deg = pi / 180.0;           // радиан в одном градусе
-constexpr double    deg_in_rad = 180.0 / pi;           // градусов в одном радиане
+constexpr double    rad_in_deg = pi / 180.0;           // radians in one degree
+constexpr double    deg_in_rad = 180.0 / pi;           // degrees in one radian
 constexpr double    no_limit = std::numeric_limits<double>::infinity();
 
-// Затухание пружины на время полураспада: 1,678 - корень уравнения (1 + x)·e^(-x) = 1/2.
+// Spring decay over one halflife: 1.678 is the root of the equation (1 + x)·e^(-x) = 1/2.
 constexpr double    spring_decay_per_halflife = 1.6783469900166605;
 
-// Остаток разницы пределов выноса меньше этой величины снимается сразу и принимается точно.
-constexpr double    collision_snap = 0.001;            // м
+// A remaining difference of offset limits smaller than this value is cleared at once and taken exactly.
+constexpr double    collision_snap = 0.001;            // m
 
-// Превышение результата проверки препятствий над длиной отрезка в этих пределах - округление, а не ошибка.
-constexpr double    cast_tolerance = 1e-6;             // м
+// A collision check result exceeding the segment length within this margin is rounding, not an error.
+constexpr double    cast_tolerance = 1e-6;             // m
 
-// Разница цели канала панели со значением в этих пределах - нулевой остаточный путь: торможение, а не
-// новая поездка. Углы и тангенс цели проходят через разложение позы и отличаются на округление.
-constexpr double    panel_rest_tolerance = 1e-9;       // м, рад
+// The difference between a panel channel target and its value within this margin is zero remaining path: braking,
+// not a new trip. Target angles and tangent go through the pose decomposition and differ by rounding.
+constexpr double    panel_rest_tolerance = 1e-9;       // m, rad
 
-// Предел начальной скорости канала: доли диапазона (единицы) в секунду на единицу длительности.
+// Channel initial speed cap: fraction of the range (units) per second per unit of duration.
 constexpr double    speed_cap = 1.5;
 
-// Значения view.
+// view values.
 constexpr double    first_person = 0.0;
 constexpr double    third_person = 1.0;
 constexpr double    free_camera = 2.0;
 
-// Значения aim.
+// aim values.
 constexpr double    aim_off = 0.0;
 constexpr double    aim_on = 1.0;
 
-// Каналы перехода позы панели.
+// Panel pose transition channels.
 constexpr std::size_t     channel_x = 0;
 constexpr std::size_t     channel_y = 1;
 constexpr std::size_t     channel_z = 2;
@@ -50,11 +50,11 @@ constexpr std::size_t     channel_tan = 6;
 
 using Channels = std::array<double, PanelTransitionState::channel_count>;
 
-// Желаемое размещение камеры по текущим значениям каналов, до проверки препятствий.
+// The desired camera placement from the current channel values, before the collision check.
 struct Placement
 {
-    osg::Vec3d     position;        // м
-    osg::Vec3d     angles;          // рад: рыскание, наклон, крен
+    osg::Vec3d     position;        // m
+    osg::Vec3d     angles;          // rad: yaw, pitch, roll
     osg::Matrixd   pose;
     double         tan_half_fov = 0.0;
 };
@@ -73,7 +73,7 @@ bool finite_matrix(const osg::Matrixd& _m)
     return true;
 }
 
-// Разница углов, приведённая к диапазону (-180°, 180°].
+// The angle difference reduced to the range (-180, 180].
 double wrap_angle(double _angle)
 {
     double turned = std::fmod(_angle + pi, two_pi);
@@ -83,7 +83,7 @@ double wrap_angle(double _angle)
     return turned == 0.0 ? pi : turned - pi;
 }
 
-// Кривая пути отрезка (раздел 6): доля пути к цели на доле времени _s.
+// The segment path curve (section 6): the share of the path to the target at time share _s.
 double curve(double _s)
 {
     return _s * _s * (3.0 - 2.0 * _s);
@@ -106,7 +106,7 @@ bool any_active(const std::array<ScalarTransitionState, size>& _channels)
     return false;
 }
 
-// Останавливает канал на значении: значение равно цели, скорость нулевая.
+// Stops the channel at a value: the value equals the target, velocity is zero.
 void rest(ScalarTransitionState& _channel, double _value)
 {
     _channel.value = _value;
@@ -116,8 +116,8 @@ void rest(ScalarTransitionState& _channel, double _value)
     _channel.active = false;
 }
 
-// Неактивный канал за пределами диапазона останавливается на ближайшей границе.
-// Активный делает то же самое решатель - по правилу пересечения внутри кадра.
+// An inactive channel outside the range stops at the nearest bound.
+// An active one is handled by the solver the same way - by the inside-frame crossing rule.
 void rest_within(ScalarTransitionState& _channel, const ScalarBounds& _bounds)
 {
     if (_channel.active || (_bounds.minimum <= _channel.value && _channel.value <= _bounds.maximum))
@@ -126,9 +126,9 @@ void rest_within(ScalarTransitionState& _channel, const ScalarBounds& _bounds)
     rest(_channel, std::clamp(_channel.value, _bounds.minimum, _bounds.maximum));
 }
 
-// Начинает отрезок канала к цели. У завершённого отрезка прежняя цель сбрасывается: решатель не
-// перезапускает отрезок, если новая цель совпала с установленной, а после остановки на границе такая
-// цель остаётся недостигнутой. У активного отрезка цель не трогается: та же цель его не перезапускает.
+// Starts a channel segment toward the target. A completed segment's old target is reset: the solver does not
+// restart the segment when the new target matches the installed one, and after stopping on a bound such
+// a target stays unreached. An active segment's target is left alone: the same target does not restart it.
 ScalarTransitionResult restart(ScalarTransitionState& _channel, double _target, double _duration, double _max_initial_speed)
 {
     if (!_channel.active)
@@ -149,18 +149,18 @@ ScalarBounds distance_bounds(const CameraConfig& _config)
     return ScalarBounds{_config.free_min_distance, _config.free_max_distance};
 }
 
-// Наименьшая из длительностей view и aim: задаёт предел переносимой скорости (5.4).
+// The smallest of the view and aim durations: sets the cap on the carried speed (5.4).
 double min_duration(const CameraConfig& _config)
 {
     return std::min({_config.view_duration, _config.aim_in_duration, _config.aim_out_duration});
 }
 
-// Шаг пружины (раздел 6). Цель считается равномерно движущейся внутри шага - от last_target к _target.
+// One spring step (section 6). The target is treated as moving uniformly inside the step - from last_target to _target.
 void step_spring(SpringState& _spring, const osg::Vec3d& _target, double _dt, double _halflife)
 {
     if (!(_halflife > 0.0))
     {
-        // Пружина отключена: ведомая точка принимает цель, скорость - ноль.
+        // The spring is off: the led point takes the target, velocity is zero.
         _spring.position = _target;
         _spring.velocity = osg::Vec3d();
         _spring.last_target = _target;
@@ -189,7 +189,7 @@ void step_spring(SpringState& _spring, const osg::Vec3d& _target, double _dt, do
     _spring.last_target = _target;
 }
 
-// Сферическая интерполяция единичных направлений. Для противоположных направлений ось поворота - _axis.
+// Spherical interpolation of unit directions. For opposite directions the rotation axis is _axis.
 osg::Vec3d slerp_direction(const osg::Vec3d& _from, const osg::Vec3d& _to, double _part, const osg::Vec3d& _axis)
 {
     if (_part <= 0.0)
@@ -221,7 +221,7 @@ double node_length(const CameraConfig& _config, double _aim)
     return (_config.shoulder * (1.0 - _aim) + _config.shoulder_aim * _aim).length();
 }
 
-// Тангенс половины поля зрения (раздел 6): линейно по tan(fov/2) на каждом участке view.
+// The tangent of half the field of view (section 6): linear in tan(fov/2) over each view stretch.
 double fov_tangent(const CameraState& _state, const CameraConfig& _config)
 {
     const double view = _state.view.value;
@@ -246,7 +246,7 @@ double fov_tangent(const CameraState& _state, const CameraConfig& _config)
     return view * third_mix + (1.0 - view) * first_mix;
 }
 
-// Множитель чувствительности мыши (раздел 6): отношение текущего tan(fov/2) к tan(fov/2) вида без прицела.
+// The mouse sensitivity multiplier (section 6): the ratio of the current tan(fov/2) to the tan(fov/2) of the view without aiming.
 double sensitivity_of(const CameraState& _state, const CameraConfig& _config, double _tan_half_fov)
 {
     const double view = _state.view.value;
@@ -265,7 +265,7 @@ double sensitivity_of(const CameraState& _state, const CameraConfig& _config, do
     return _tan_half_fov / (view * third + (1.0 - view) * first);
 }
 
-// Желаемое размещение камеры: формулы 5.3 и 5.6.
+// The desired camera placement: formulas 5.3 and 5.6.
 Placement place(const CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const osg::Vec3d& _look)
 {
     const double view = _state.view.value;
@@ -276,11 +276,11 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
     const osg::Vec3d head_up(_eyes(1, 0), _eyes(1, 1), _eyes(1, 2));
     const osg::Vec3d head_right(_eyes(2, 0), _eyes(2, 1), _eyes(2, 2));
 
-    // Ведомая точка слежения (5.5): запаздывание снимается к первому виду и к свободной камере.
+    // The led follow point (5.5): the lag is removed toward first person and toward the free camera.
     const double lag = view <= third_person ? view : free_camera - view;
     const osg::Vec3d led = eyes + (_state.follow_spring.position - eyes) * lag;
 
-    // Узел и вынос - линейно между положениями без прицела и с прицелом.
+    // The node and offset - linearly between the no-aim and aim positions.
     const osg::Vec3d node = _config.shoulder * (1.0 - aim) + _config.shoulder_aim * aim;
     const osg::Vec3d node_world = forward * node[0] + head_up * node[1] + head_right * node[2];
     const double arm = arm_length(_config, aim);
@@ -289,7 +289,7 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
 
     if (view <= third_person)
     {
-        // Участок от первого вида к третьему: C = E + v·[S(a) + L(a)·d(v)].
+        // The stretch from first person to third: C = E + v·[S(a) + L(a)·d(v)].
         osg::Vec3d arc = _config.view_arc;
         arc.normalize();
         const osg::Vec3d right(-std::sin(_look[0]), 0.0, std::cos(_look[0]));
@@ -297,11 +297,11 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
 
         placement.position = led + (node_world + direction * arm) * view;
         placement.angles = _look;
-        placement.pose = _eyes;                 // ориентация камеры равна ориентации взгляда, без смешивания
+        placement.pose = _eyes;                 // the camera orientation equals the look orientation, without blending
     }
     else
     {
-        // Участок от третьего вида к свободной камере: углы идут к углам каналов, вынос - к расстоянию орбиты.
+        // The stretch from third person to the free camera: angles go toward the channel angles, the offset - toward the orbit distance.
         const double part = view - third_person;
         const double yaw = _look[0] + part * wrap_angle(_state.free_yaw.value - _look[0]);
         const double pitch = _look[1] + part * (_state.free_pitch.value - _look[1]);
@@ -320,10 +320,10 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
     return placement;
 }
 
-// Препятствия (5.8). Обновляет предел выноса и возвращает фактическую длину выноса - не больше желаемой.
-// Предел конечен только пока контакт его занизил: тогда он возвращается плавно. Пока препятствий нет,
-// предел бесконечен, и вынос равен желаемому - переходы вида, прицела и дистанция свободной камеры
-// не замедляются восстановлением после препятствия.
+// Obstacles (5.8). Updates the offset limit and returns the actual offset length - no more than the desired one.
+// The limit is finite only while contact lowered it: then it is released smoothly. While there are no obstacles,
+// the limit is infinite and the offset equals the desired one - view transitions, aim, and the free camera distance
+// are not slowed down by recovery after an obstacle.
 double resolve_collision(CameraState& _state, const CameraConfig& _config, const CollisionCast& _cast,
                          const osg::Vec3d& _eyes, const osg::Vec3d& _desired, double _dt, bool& _error)
 {
@@ -336,7 +336,7 @@ double resolve_collision(CameraState& _state, const CameraConfig& _config, const
         contact = _cast(_eyes, _desired, _config.collision_radius);
         if (!std::isfinite(contact) || contact < 0.0 || contact > wanted + cast_tolerance)
         {
-            // Ошибка callback: для безопасного результата кадр трактуется как контакт в точке глаз.
+            // Callback error: for a safe result the frame is treated as contact at the eye point.
             contact = 0.0;
             _error = true;
         }
@@ -352,12 +352,12 @@ double resolve_collision(CameraState& _state, const CameraConfig& _config, const
     double limit = _state.collision_limit;
     if (hit && safe < limit)
     {
-        // Контакт ближе предела: втягивание в тот же кадр.
+        // Contact closer than the limit: pull in within the same frame.
         limit = safe;
     }
     else if (std::isfinite(limit))
     {
-        // Предел занижен контактом: он растёт плавно - к наименьшему из желаемой длины и безопасной.
+        // The limit was lowered by contact: it grows smoothly - toward the smaller of the desired and safe lengths.
         const double goal = std::min(wanted, safe);
         if (!(_config.collision_release_halflife > 0.0))
             limit = goal;
@@ -367,7 +367,7 @@ double resolve_collision(CameraState& _state, const CameraConfig& _config, const
         if (std::abs(goal - limit) < collision_snap)
             limit = goal;
 
-        // Предел дошёл до желаемой длины: препятствие больше не сковывает камеру.
+        // The limit reached the desired length: the obstacle no longer confines the camera.
         if (limit >= wanted)
             limit = no_limit;
     }
@@ -378,7 +378,7 @@ double resolve_collision(CameraState& _state, const CameraConfig& _config, const
     return std::isfinite(limit) ? limit : wanted;
 }
 
-// Значения семи каналов для позы. Углы берутся ближайшими к прежним целям: каналы не делают лишних оборотов.
+// The seven channel values for a pose. Angles are taken nearest to the previous targets: channels make no extra turns.
 Channels channel_values(const osg::Vec3d& _position, osg::Vec3d _angles, double _tan_half_fov, const Channels& _previous)
 {
     for (int axis = 0; axis < 3; ++axis)
@@ -394,7 +394,7 @@ Channels pose_values(const osg::Matrixd& _pose, const osg::Vec3d& _angles, doubl
     return Channels{position[0], position[1], position[2], _angles[0], _angles[1], _angles[2], _tan_half_fov};
 }
 
-// Длительность поездки панели (5.10): по большей из затрат времени на путь и на поворот, в настроенных пределах.
+// The panel trip duration (5.10): by the larger of the time costs for the path and the turn, within the configured bounds.
 double panel_duration(const CameraConfig& _config, const Channels& _from, const Channels& _to)
 {
     const osg::Vec3d offset(_to[channel_x] - _from[channel_x], _to[channel_y] - _from[channel_y], _to[channel_z] - _from[channel_z]);
@@ -406,21 +406,21 @@ double panel_duration(const CameraConfig& _config, const Channels& _from, const 
     return std::clamp(seconds, _config.panel_min_duration, _config.panel_max_duration);
 }
 
-// Новые цели всех семи каналов с общей длительностью: отрезки начинаются от текущих значений и скоростей.
+// New targets for all seven channels with a common duration: segments start from the current values and velocities.
 void retarget_panel(PanelTransitionState& _panel, const Channels& _targets, double _duration, double _stop_duration)
 {
     for (std::size_t i = 0; i < _targets.size(); ++i)
     {
         ScalarTransitionState& channel = _panel.channels[i];
 
-        // На отрезке с движущейся целью скорость канала - это скорость относительно цели плюс скорость цели.
+        // On a segment with a moving target the channel velocity is the velocity relative to the target plus the target velocity.
         const double relative = channel.velocity;
         const double share = channel.active ? curve(std::clamp(channel.elapsed / channel.duration, 0.0, 1.0)) : 0.0;
         channel.velocity = relative + _panel.target_velocity[i] * share;
         _panel.target_velocity[i] = 0.0;
 
-        // Цель, совпавшая со значением при ненулевой скорости, - тормозной отрезок. Цель позы проходит
-        // через разложение углов и может отличаться от значения канала на округление.
+        // A target that coincides with the value at nonzero velocity is a braking segment. The pose target goes
+        // through the angle decomposition and may differ from the channel value by rounding.
         const bool braking = std::abs(_targets[i] - channel.value) <= panel_rest_tolerance && channel.velocity != 0.0;
         const ScalarTransitionResult result = ScalarTransition::set_target(channel, _targets[i], braking ? _stop_duration : _duration, no_limit);
 
@@ -432,7 +432,7 @@ void retarget_panel(PanelTransitionState& _panel, const Channels& _targets, doub
     _panel.segment_duration = _duration;
 }
 
-// Сколько осталось самому короткому из активных отрезков; 0, если активных нет.
+// How much is left on the shortest of the active segments; 0 if there are none.
 double remaining_time(const std::array<ScalarTransitionState, PanelTransitionState::channel_count>& _channels)
 {
     double remaining = 0.0;
@@ -448,7 +448,7 @@ double remaining_time(const std::array<ScalarTransitionState, PanelTransitionSta
     return remaining;
 }
 
-// Оценка сверху длины пути камеры на участке от третьего вида к свободной камере (раздел 6).
+// An upper bound on the camera path length on the stretch from third person to the free camera (section 6).
 double swing_estimate(const CameraState& _state, const CameraConfig& _config, const osg::Vec3d& _look)
 {
     const double arm = arm_length(_config, _state.aim.value);
@@ -459,28 +459,28 @@ double swing_estimate(const CameraState& _state, const CameraConfig& _config, co
     return std::max(radius, arm) * (turn + tilt) + std::abs(radius - arm) + node_length(_config, _state.aim.value);
 }
 
-// Начинает следующий отрезок view: до цели или до значения 1, если цель по другую сторону от него.
+// Starts the next view segment: to the target or to the value 1 if the target lies on the other side of it.
 void start_view_stretch(CameraState& _state, const CameraConfig& _config, const osg::Vec3d& _look)
 {
     const double from = _state.view.value;
     const double goal = _state.view_goal;
 
-    // Значение 1 всегда бывает концом отрезка.
+    // The value 1 is always the end of a segment.
     double end = goal;
     if (from != third_person && (from < third_person) != (goal < third_person))
         end = third_person;
 
     if (end == from)
     {
-        // Тормозный отрезок: цель уже достигнута, скорость ещё есть.
+        // Braking segment: the target is already reached, velocity is still nonzero.
         if (_state.view.velocity != 0.0)
             restart(_state.view, end, _config.view_stop_duration, speed_cap / min_duration(_config));
 
         return;
     }
 
-    // Отрезок на участке от третьего вида к свободной камере идёт медленнее единицы view_duration:
-    // его длительность не меньше оценки пути, делённой на скорость камеры на этом пути.
+    // A segment on the stretch from third person to the free camera runs slower than one view_duration:
+    // its duration is no less than the path estimate divided by the camera speed on that path.
     double per_unit = _config.view_duration;
     if (from > third_person || end > third_person)
         per_unit = std::max(_config.view_duration, swing_estimate(_state, _config, _look) / _config.free_swing_speed);
@@ -488,7 +488,7 @@ void start_view_stretch(CameraState& _state, const CameraConfig& _config, const 
     restart(_state.view, end, per_unit * std::abs(end - from), speed_cap / min_duration(_config));
 }
 
-// Вход в свободную камеру (5.6): каналы принимают текущее размещение камеры.
+// Entering the free camera (5.6): the channels take the current camera placement.
 void start_free_camera(CameraState& _state, const CameraConfig& _config, const osg::Vec3d& _look)
 {
     double yaw = _look[0];
@@ -497,7 +497,7 @@ void start_free_camera(CameraState& _state, const CameraConfig& _config, const o
 
     if (_state.panel.active)
     {
-        // Камеру ведёт панель: её поза и есть текущее размещение.
+        // The panel drives the camera: its pose is the current placement.
         const osg::Vec3d position(_state.panel.channels[channel_x].value, _state.panel.channels[channel_y].value,
                                   _state.panel.channels[channel_z].value);
         yaw = _state.panel.channels[channel_yaw].value;
@@ -529,7 +529,7 @@ void set_view_goal(CameraState& _state, const CameraConfig& _config, double _tar
         _state.view_goal = goal;
     }
 
-    // Отрезок к новой цели начинается сразу; следующий участок - когда предыдущий пройден.
+    // The segment to the new target starts at once; the next stretch - when the previous one is completed.
     if (_state.view.active && !changed)
         return;
     if (!_state.view.active && _state.view.value == goal)
@@ -545,18 +545,18 @@ void set_aim_goal(CameraState& _state, const CameraConfig& _config, double _targ
 
     const double goal = std::clamp(_target, aim_off, aim_on);
     if (!_state.aim.active && _state.aim.value == goal)
-        return;                                 // цель достигнута
+        return;                                 // the target is reached
     if (_state.aim.active && goal == _state.aim.target)
-        return;                                 // та же цель не перезапускает отрезок
+        return;                                 // the same target does not restart the segment
 
-    // Длительность - по направлению движения; при нулевом остаточном пути - тормозная.
+    // The duration follows the direction of motion; at zero remaining path - the braking one.
     const double path = std::abs(goal - _state.aim.value);
     const double per_unit = goal >= _state.aim.value ? _config.aim_in_duration : _config.aim_out_duration;
 
     restart(_state.aim, goal, path > 0.0 ? per_unit * path : _config.aim_stop_duration, speed_cap / min_duration(_config));
 }
 
-// Прибавляет приращение к цели канала свободной камеры (5.6).
+// Adds the increment to the free camera channel target (5.6).
 void step_free(ScalarTransitionState& _channel, double _delta, double _per_unit, double _stop_duration,
                std::optional<ScalarBounds> _bounds, bool _wrapped)
 {
@@ -565,11 +565,11 @@ void step_free(ScalarTransitionState& _channel, double _delta, double _per_unit,
 
     double target = _channel.target + _delta;
     if (_bounds)
-        target = std::clamp(target, _bounds->minimum, _bounds->maximum);   // цель, вышедшая за предел, остаётся на границе
+        target = std::clamp(target, _bounds->minimum, _bounds->maximum);   // a target that went past the limit stays on the bound
 
     if (_wrapped)
     {
-        // Нормализуется только разность: само состояние угла остаётся непрерывным и развёрнутым.
+        // Only the difference is normalized: the angle state itself stays continuous and unwrapped.
         const double difference = target - _channel.value;
         if (std::abs(difference) > pi)
             target = _channel.value + wrap_angle(difference);
@@ -589,8 +589,8 @@ void step_panel(CameraState& _state, const CameraConfig& _config, const osg::Mat
 
     if (panel.returning_to_character)
     {
-        // Движущаяся цель (5.10): поза персонажа подставляется в формулу отрезков каждый кадр.
-        // Отрезки не перезапускаются - начало, начальная скорость и длительность остаются прежними.
+        // Moving target (5.10): the character pose is substituted into the segment formula every frame.
+        // Segments are not restarted - the start, initial velocity, and duration stay as they were.
         const Placement goal = place(_state, _config, _eyes, _look);
         const Channels targets = channel_values(goal.position, goal.angles, goal.tan_half_fov, panel.previous_targets);
         const double remaining = remaining_time(panel.channels);
@@ -602,7 +602,7 @@ void step_panel(CameraState& _state, const CameraConfig& _config, const osg::Mat
 
             if (!channel.active && channel.value != targets[i])
             {
-                // Канал уже пришёл, а цель ушла: он догоняет её к концу поездки.
+                // The channel already arrived but the target moved: it catches up by the end of the trip.
                 if (remaining > 0.0)
                     ScalarTransition::set_target(channel, targets[i], std::max(remaining, _dt), no_limit);
                 else
@@ -621,12 +621,12 @@ void step_panel(CameraState& _state, const CameraConfig& _config, const osg::Mat
         ScalarTransition::update(channel, _dt);
 }
 
-// Шаг времени для текущих отрезков и пружины. Новые цели принимаются после него.
+// The time step for the current segments and spring. New targets are accepted after it.
 void step_time(CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const osg::Vec3d& _look, double _dt)
 {
     const osg::Vec3d eyes = _eyes.getTrans();
 
-    // Слежение: пружина обновляется каждый кадр, даже когда её результат не используется.
+    // Following: the spring is updated every frame, even when its result is not used.
     if (!_state.spring_started)
     {
         _state.follow_spring = SpringState{eyes, osg::Vec3d(), eyes};
@@ -646,18 +646,18 @@ void step_time(CameraState& _state, const CameraConfig& _config, const osg::Matr
     ScalarTransition::update(_state.free_pitch, _dt, pitch_bounds(_config));
     ScalarTransition::update(_state.free_distance, _dt, distance_bounds(_config));
 
-    // Диапазон мог измениться вместе с конфигурацией или снимком.
+    // The range may have changed with the configuration or a snapshot.
     rest_within(_state.free_pitch, pitch_bounds(_config));
     rest_within(_state.free_distance, distance_bounds(_config));
 }
 
-// Новые цели: влияют на выход со следующего кадра.
+// New targets: they affect the output from the next frame.
 void accept_targets(CameraState& _state, const CameraConfig& _config, const osg::Vec3d& _look, const CameraInput& _input)
 {
     set_view_goal(_state, _config, _input.view_target, _look);
     set_aim_goal(_state, _config, _input.aim_target);
 
-    // Приращения каналов свободной камеры действуют, пока цель view - свободная камера или view больше 1.
+    // The free camera channel increments act while the view target is the free camera or view is above 1.
     if (_state.view_goal != free_camera && !(_state.view.value > third_person))
         return;
 
@@ -666,8 +666,8 @@ void accept_targets(CameraState& _state, const CameraConfig& _config, const osg:
     step_free(_state.free_distance, _input.free_distance_delta, _config.free_zoom_duration, _config.free_distance_stop_duration, distance_bounds(_config), false);
 }
 
-// Идёт переход: активен отрезок текущего режима - семь каналов панели либо view, aim и, на участке
-// свободной камеры, её каналы.
+// A transition is running: a segment of the current mode is active - the seven panel channels, or view, aim, and,
+// on the free camera stretch, its channels.
 bool moving(const CameraState& _state)
 {
     if (_state.panel.active)
@@ -678,7 +678,7 @@ bool moving(const CameraState& _state)
             && (_state.free_yaw.active || _state.free_pitch.active || _state.free_distance.active));
 }
 
-// Выход кадра по состоянию. Кроме кадра с нулевым шагом обновляет предел выноса и флаг скрытия тела.
+// The frame output from the state. Besides a zero-step frame it updates the offset limit and the hide-body flag.
 CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const osg::Vec3d& _look,
                       double _dt, const CollisionCast& _cast, bool _changes, osg::Vec3d& _angles, double& _tan_half_fov)
 {
@@ -691,12 +691,12 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 
     if (_state.panel.active)
     {
-        // Режим панели: камеру ведёт переход позы, препятствия не проверяются.
+        // Panel mode: the camera is driven by the pose transition, obstacles are not checked.
         const bool riding = any_active(_state.panel.channels);
 
         if (_state.panel.returning_to_character && !riding)
         {
-            // Последний кадр возврата: выводится сама целевая поза - побитово равная выходу решателя состояний.
+            // The last frame of the return: the target pose itself is output - bit-for-bit equal to the state solver's output.
             const Placement goal = place(_state, _config, _eyes, _look);
 
             if (_changes)
@@ -710,7 +710,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         }
         else if (!riding)
         {
-            // Поездка в заданную позу закончена: выводится сама эта поза.
+            // The trip to the given pose is over: that pose itself is output.
             output.pose = _state.panel.target_pose;
             output.fovy = _state.panel.target_fovy;
             output.sensitivity = 1.0;
@@ -718,7 +718,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         }
         else
         {
-            // Положение меняется по прямой в мировых координатах, ориентация - по трём углам.
+            // The position changes along a straight line in world coordinates, the orientation - by the three angles.
             const ScalarTransitionState* const channel = _state.panel.channels.data();
             const osg::Vec3d orientation(channel[channel_yaw].value, channel[channel_pitch].value, channel[channel_roll].value);
 
@@ -738,7 +738,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         const osg::Vec3d offset = placement.position - eyes;
         const double wanted = offset.length();
 
-        // Фактический вынос не превосходит предела; в кадре с нулевым шагом предел не меняется.
+        // The actual offset does not exceed the limit; on a zero-step frame the limit does not change.
         double limit = _state.collision_limit;
         if (_changes)
             limit = resolve_collision(_state, _config, _cast, eyes, placement.position, _dt, output.collision_error);
@@ -757,7 +757,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 
     output.moving = moving(_state);
 
-    // Скрытие тела (5.9): два порога не дают видимости мигать.
+    // Hiding the body (5.9): two thresholds keep visibility from flickering.
     const double distance = (position - eyes).length();
     if (_changes)
     {
@@ -787,7 +787,7 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         const char*     name;
     };
 
-    // Длительности, скорости, радиусы и отступы, служащие делителями или физическими ограничениями.
+    // Durations, speeds, radii, and margins that serve as divisors or physical constraints.
     const Field positive[] = {
         {view_duration, "view_duration"},
         {view_stop_duration, "view_stop_duration"},
@@ -814,7 +814,7 @@ std::expected<void, ConfigError> CameraConfig::validate() const
             return fail(field.name, "must be finite and positive");
     }
 
-    // Времена полураспада и отступ могут быть нулём: это отключает соответствующее сглаживание.
+    // Halflife times and the margin may be zero: this disables the corresponding smoothing.
     const Field nonnegative[] = {
         {follow_position_halflife, "follow_position_halflife"},
         {collision_release_halflife, "collision_release_halflife"},
@@ -880,7 +880,7 @@ std::expected<void, ConfigError> CameraConfig::validate() const
 CameraRig::CameraRig(const CameraConfig& _config)
     : config_(_config)
 {
-    // Старт - третий вид без прицела, без движения.
+    // The start is third person without aiming, without motion.
     rest(state_.view, third_person);
     state_.view_goal = third_person;
 }
@@ -900,7 +900,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
     output.collision_error = false;
     output.input_error = false;
 
-    // Некорректный шаг времени или поза головы: состояние не меняется, выход повторяет предыдущий.
+    // Invalid time step or head pose: the state is not changed, the output repeats the previous one.
     if (!std::isfinite(_input.dt) || _input.dt < 0.0 || !finite_matrix(_input.eyes))
     {
         output.input_error = true;
@@ -913,7 +913,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
     CameraState& state = state_;
     const bool changes = dt > 0.0;
 
-    // Углы взгляда - непрерывным разложением позы головы относительно углов предыдущего кадра.
+    // The look angles - by a continuous decomposition of the head pose relative to the previous frame's angles.
     const osg::Vec3d look_degrees = osg::eulerDegFromMatrixPrev(_input.eyes, state.previous_pose_angles);
     const osg::Vec3d look(look_degrees * rad_in_deg);
 
@@ -926,7 +926,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
 
     if (changes)
     {
-        // Запоминается фактический выход: из него выходят отрезки панели, по разности двух кадров - их скорости.
+        // The actual output is remembered: panel segments start from it, and their velocities come from the difference of two frames.
         state.earlier_pose = state.last_pose;
         state.earlier_angles = state.last_angles;
         state.earlier_tan_half_fov = state.last_tan_half_fov;
@@ -942,7 +942,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
 
         accept_targets(state, config_, look, _input);
 
-        // Цели приняты: в кадре, где один отрезок view закончился и начался следующий, переход продолжается.
+        // Targets are accepted: in the frame where one view segment ended and the next started, the transition continues.
         output.moving = moving(state);
     }
 
@@ -965,22 +965,22 @@ void CameraRig::set_panel_target(const osg::Matrixd& _pose, double _fovy)
 
     if (!panel.active)
     {
-        // Вход из состояний персонажа: отрезки выходят из последней фактической позы; их скорости - разности
-        // поз за последний кадр. В первом кадре и после teleport() скорости нулевые.
+        // Entry from the character states: segments start from the last actual pose; their velocities - the differences
+        // of poses over the last frame. On the first frame and after teleport() the velocities are zero.
         from = pose_values(state.last_pose, state.last_angles, state.last_tan_half_fov);
         const Channels earlier = pose_values(state.earlier_pose, state.earlier_angles, state.earlier_tan_half_fov);
         const bool has_velocity = state.has_last && state.has_earlier && state.last_step > 0.0;
 
         for (std::size_t i = 0; i < from.size(); ++i)
         {
-            // Прежняя цель отработанного перехода не должна блокировать новый отрезок.
+            // The old target of a finished transition must not block the new segment.
             panel.channels[i].value = from[i];
             panel.channels[i].target = from[i];
             panel.channels[i].velocity = has_velocity ? (from[i] - earlier[i]) / state.last_step : 0.0;
         }
     }
 
-    // Углы цели - непрерывным разложением, ближайшие к начальным: разница рыскания - по кратчайшей стороне.
+    // The target angles - by a continuous decomposition, nearest to the initial ones: the yaw difference takes the shortest side.
     const osg::Vec3d start_degrees(from[channel_yaw] * deg_in_rad, from[channel_pitch] * deg_in_rad, from[channel_roll] * deg_in_rad);
     const osg::Vec3d target_degrees = osg::eulerDegFromMatrixPrev(_pose, start_degrees);
 
@@ -1000,15 +1000,15 @@ void CameraRig::follow(double _view, double _aim)
     PanelTransitionState& panel = state.panel;
     const osg::Vec3d look(state.previous_pose_angles * rad_in_deg);
 
-    // Цели view и aim меняются сразу, но пока активен режим панели их значения не подменяют позу панели.
+    // The view and aim targets change at once, but while panel mode is active their values do not replace the panel pose.
     set_view_goal(state, config_, _view, look);
     set_aim_goal(state, config_, _aim);
 
     if (!panel.active || panel.returning_to_character)
         return;
 
-    // Возврат к персонажу: явная новая цель - поза, вычисленная из состояний персонажа. Дальше цель движется
-    // по правилу 5.10, без перезапуска отрезков.
+    // Return to the character: an explicit new target - the pose computed from the character states. After that the target moves
+    // by rule 5.10, without restarting segments.
     const Placement goal = place(state, config_, state.last_eyes, look);
     const Channels to = channel_values(goal.position, goal.angles, goal.tan_half_fov, panel.previous_targets);
     Channels from;
@@ -1030,7 +1030,7 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
 
     CameraState& state = state_;
 
-    // Все отрезки завершаются с нулевой скоростью; цели сохраняются и ограничиваются диапазонами.
+    // All segments complete with zero velocity; targets are kept and bounded by the ranges.
     state.view_goal = std::clamp(state.view_goal, first_person, free_camera);
     rest(state.view, state.view_goal);
     rest(state.aim, std::clamp(state.aim.target, aim_off, aim_on));
@@ -1043,15 +1043,15 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
     state.panel.active = false;
     state.panel.returning_to_character = false;
 
-    // Ведомая точка пружины - точно в новой точке глаз, скорость нулевая.
+    // The spring led point - exactly at the new eye point, velocity zero.
     const osg::Vec3d eyes = _eyes.getTrans();
     state.follow_spring = SpringState{eyes, osg::Vec3d(), eyes};
     state.spring_started = true;
     state.last_eyes = _eyes;
     state.previous_pose_angles = osg::eulerDegFromMatrixPrev(_eyes, state.previous_pose_angles);
 
-    // Вывод строится из сохранённых целей и новой позы головы. Предел выноса сбрасывается в желаемую длину
-    // текущего вида: сама проверка препятствий выполняется в следующем update().
+    // The output is built from the saved targets and the new head pose. The offset limit is reset to the desired length
+    // of the current view: the collision check itself runs in the next update().
     state.collision_limit = no_limit;
     state.collision_target = no_limit;
 
@@ -1059,7 +1059,7 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
     double tan_half_fov = 0.0;
     output_ = evaluate(state, config_, _eyes, state.previous_pose_angles * rad_in_deg, 0.0, CollisionCast(), true, angles, tan_half_fov);
 
-    // Скрытие тела немедленно пересчитывается по новой целевой позе.
+    // Hiding the body is recomputed at once from the new target pose.
     state.hide_body = (output_.pose.getTrans() - eyes).length() < config_.hide_body_on_distance;
     output_.hide_body = state.hide_body;
 
@@ -1068,7 +1068,7 @@ void CameraRig::teleport(const osg::Matrixd& _eyes)
     state.last_tan_half_fov = tan_half_fov;
     state.has_last = true;
 
-    // Скорости для следующего входа в панель не определены.
+    // The velocities for the next panel entry are undefined.
     state.has_earlier = false;
 }
 
@@ -1080,8 +1080,8 @@ std::expected<void, ConfigError> CameraRig::set_config(const CameraConfig& _conf
 
     config_ = _config;
 
-    // Канал вне нового диапазона: неактивный останавливается на ближайшей границе сразу,
-    // активный - в следующем update(), по правилу пересечения.
+    // A channel outside the new range: an inactive one stops at the nearest bound at once,
+    // an active one - in the next update(), by the crossing rule.
     rest_within(state_.free_pitch, pitch_bounds(config_));
     rest_within(state_.free_distance, distance_bounds(config_));
 
@@ -1103,7 +1103,7 @@ std::expected<void, RestoreError> CameraRig::restore(const CameraState& _state)
     if (_state.version != CameraState::current_version)
         return std::unexpected(RestoreError::version);
 
-    // Сегменты не пересчитываются и скорости не обнуляются: выход пересобирается из восстановленного состояния.
+    // Segments are not recomputed and velocities are not zeroed: the output is rebuilt from the restored state.
     state_ = _state;
 
     const osg::Vec3d look_degrees = osg::eulerDegFromMatrixPrev(state_.last_eyes, state_.previous_pose_angles);

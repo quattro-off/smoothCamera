@@ -311,11 +311,11 @@ inline void eulerFromQuat(const Quatd& q, double& yaw, double& pitch, double& ro
     roll  = angles.z;
 }
 
-/* Поза по положению (м) и углам Эйлера (градусы): yaw, затем pitch, затем roll. Первая
- * строка матрицы - ось «вперёд»: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw));
- * положительный yaw поворачивает вправо, pitch - нос вверх, roll - крен вправо. Считается
- * через quatFromEuler() (другая система осей: X - вперёд, Y - вправо, Z - вверх): в неё
- * передаются (yaw, -pitch, -roll), затем строки и столбцы переставляются Y <-> Z. */
+/* The pose from a position (m) and Euler angles (degrees): yaw, then pitch, then roll. The first
+ * row of the matrix is the "forward" axis: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw));
+ * positive yaw turns right, pitch lifts the nose up, roll banks right. Computed
+ * through quatFromEuler() (a different axis frame: X - forward, Y - right, Z - up): it is
+ * given (yaw, -pitch, -roll), then rows and columns are swapped Y <-> Z. */
 inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double pitch, double roll)
 {
     constexpr double rad_in_deg = std::numbers::pi / 180.0;
@@ -328,9 +328,9 @@ inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double 
     Matrixd pos;
     for (int column = 0; column < 3; ++column)
     {
-        pos(0, column) = turned(0, column_of_axis[column]);      // вперёд
-        pos(1, column) = turned(2, column_of_axis[column]);      // вверх
-        pos(2, column) = turned(1, column_of_axis[column]);      // вправо
+        pos(0, column) = turned(0, column_of_axis[column]);      // forward
+        pos(1, column) = turned(2, column_of_axis[column]);      // up
+        pos(2, column) = turned(1, column_of_axis[column]);      // right
     }
 
     pos(3, 0) = pos(0, 3) = pos(1, 3) = pos(2, 3) = 0.0;
@@ -340,10 +340,10 @@ inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double 
     return pos;
 }
 
-/* Углы Эйлера (градусы) по матрице: обратное matrixFromEuler(). Матрица переводится в
- * систему осей quatFromEuler() перестановкой строк и столбцов (Y <-> Z); углы там
- * (yaw, -pitch, -roll), поэтому знаки возвращаются. Диапазоны: yaw и roll ±180°,
- * pitch ±90°. */
+/* Euler angles (degrees) from a matrix: the inverse of matrixFromEuler(). The matrix is
+ * moved into the quatFromEuler() axis frame by swapping rows and columns (Y <-> Z); the
+ * angles there are (yaw, -pitch, -roll), so the signs are restored. Ranges: yaw and roll ±180,
+ * pitch ±90. */
 inline void eulerFromMatrix(const Matrixd& m, double& yaw, double& pitch, double& roll)
 {
     constexpr int project_axis_of_axis[3] = {0, 2, 1};
@@ -373,7 +373,7 @@ inline Vec3d eulerDegFromMatrixPrev(const Matrixd& pose, const Vec3d& _previous)
     constexpr double    singular_zone = 2e-6;
     const Matrixd matrix = pose;
 
-    // Первая строка - ось «вперёд»: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw)).
+    // The first row is the "forward" axis: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw)).
     const double sin_pitch = std::clamp(matrix(0, 1), -1.0, 1.0);
     const double cos_pitch = std::sqrt(std::max(0.0, 1.0 - sin_pitch * sin_pitch));
 
@@ -381,8 +381,8 @@ inline Vec3d eulerDegFromMatrixPrev(const Matrixd& pose, const Vec3d& _previous)
     {
         const bool top = sin_pitch >= 0.0;
 
-        // Величина, определённая на полюсе, читается из осей «вверх» (строка 1) и «вправо» (строка 2):
-        // yaw - roll при +90, yaw + roll при -90.
+        // The quantity defined at the pole is read from the "up" axis (row 1) and "right" axis (row 2):
+        // yaw - roll at +90, yaw + roll at -90.
         const double sum = top ? RadiansToDegrees(std::atan2(-matrix(2, 0) - matrix(1, 2), matrix(2, 2) - matrix(1, 0)))
                                : RadiansToDegrees(std::atan2(matrix(1, 2), matrix(1, 0)));
         const double yaw = _previous[0];
@@ -390,7 +390,7 @@ inline Vec3d eulerDegFromMatrixPrev(const Matrixd& pose, const Vec3d& _previous)
         return {yaw, top ? 90.0 : -90.0, top ? yaw - sum : sum - yaw};
     }
 
-    // Вне области представление единственно: каждый угол разворачивается к ближайшему прежнему.
+    // Outside the zone the representation is unique: each angle is unwrapped toward the nearest previous one.
     Vec3d angles;
     eulerFromMatrix(pose, angles.x, angles.y, angles.z);
 
