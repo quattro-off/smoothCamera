@@ -158,6 +158,9 @@ void draw_part(const Character& _character, const Part& _part)
 
 void Character::update(double _dt, const osg::Vec3d& _direction)
 {
+    // Ноги всегда на уровне пола: персонаж стоит на полу при любой его высоте.
+    position[1] = floor_height;
+
     // Взяты только горизонтальные составляющие, чтобы персонаж шёл по полу.
     const double length = std::hypot(_direction.x, _direction.z);
     if (length == 0.0)
@@ -171,7 +174,7 @@ void Character::update(double _dt, const osg::Vec3d& _direction)
 
     position += course * (walk_speed * _dt);
 
-    // Не сходить с пола.
+    // Не сходить с пола по горизонтали (высота уже прижата к floor_height выше).
     position[0] = std::clamp(position[0], -floor_limit, floor_limit);
     position[2] = std::clamp(position[2], -floor_limit, floor_limit);
 }

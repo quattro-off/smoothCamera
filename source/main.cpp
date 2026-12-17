@@ -149,7 +149,7 @@ void run()
         {
             // Телепорт в противоположную точку пола: переходы завершаются на месте,
             // камера сразу встаёт относительно новой позы головы.
-            character.position = osg::Vec3d(-character.position[0], 0.0, -character.position[2]);
+            character.position = osg::Vec3d(-character.position[0], character.floor_height, -character.position[2]);
             rig.teleport(character.head());
         }
 

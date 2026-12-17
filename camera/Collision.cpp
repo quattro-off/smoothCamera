@@ -63,7 +63,7 @@ std::optional<Span> height_window(const osg::Vec3d& _from, const osg::Vec3d& _to
 }
 
 
-double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size)
+double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius, double _size, double _floor_y)
 {
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
@@ -89,8 +89,8 @@ double floor_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _rad
         square.last = std::min(square.last, std::max(near, far));
     }
 
-    // Вертикаль: плоскость пола - вырожденный отрезок высоты [0, 0].
-    const std::optional<Span> window = height_window(_from, _to, 0.0, 0.0, _radius);
+    // Вертикаль: плоскость пола на высоте _floor_y - вырожденный отрезок [_floor_y, _floor_y].
+    const std::optional<Span> window = height_window(_from, _to, _floor_y, _floor_y, _radius);
     if (!window)
         return length;
 
@@ -114,7 +114,7 @@ double terrain_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, double _t
 }
 
 double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const osg::Vec3d& _axis,
-                        double _radius, double _height, double _sphere)
+                        double _radius, double _height, double _sphere, double _floor_y)
 {
     const osg::Vec3d path = _to - _from;
     const double length = path.length();
@@ -154,7 +154,8 @@ double obstacles_contact(const osg::Vec3d& _from, const osg::Vec3d& _to, const o
     else if (constant > 0.0)
         return length;                                   // мимо: путь вертикальный, старт снаружи
 
-    const std::optional<Span> window = height_window(_from, _to, 0.0, _height, _sphere);
+    // Вертикаль: цилиндр от пола на высоте _floor_y до _floor_y + _height.
+    const std::optional<Span> window = height_window(_from, _to, _floor_y, _floor_y + _height, _sphere);
     if (!window)
         return length;
 

@@ -74,6 +74,7 @@ if(SMOOTHCAMERA_BUILD_TESTS)
         tests/testPanel.cpp
         tests/testCollision.cpp
         tests/testObstacles.cpp
+        tests/testFloorHeight.cpp
     )
 
     target_link_libraries(SmoothCamera_tests PRIVATE CameraSolver GTest::gtest)

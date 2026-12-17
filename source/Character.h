@@ -29,6 +29,7 @@ struct Character
     void            draw() const;   // вызывается между BeginMode3D и EndMode3D
 
     osg::Vec3d      position;       // точка на полу под серединой туловища
+    double          floor_height = 0.0;    // м, высота пола (y); update держит ноги на этом уровне
     double          yaw = 0.0;      // рад: 0 - лицом вдоль +X, положительный - поворот вправо
     double          head_yaw = 0.0;     // рад: куда смотрит голова, в тех же осях, что yaw
     double          head_pitch = 0.0;   // рад: положительный - взгляд вверх

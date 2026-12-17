@@ -32,7 +32,7 @@ struct Scene
     static constexpr float           min_radius = 0.3f;      // m
     static constexpr float           max_radius = 0.8f;      // m
 
-    explicit Scene(std::uint32_t _seed);
+    explicit Scene(std::uint32_t _seed, float _floor_height = 0.f);
     ~Scene();
 
     Scene(const Scene&) = delete;
@@ -51,12 +51,13 @@ private:
     // Основание на y = -0.5, верх на y = +0.5.
     Model               box {};
     std::vector<Box>    boxes;
+    float               floor_height = 0.f;    // м, высота пола (y); боксы и персонаж стоят на ней
 
 };
 
 
 // Случайная расстановка боксов: количество, размеры, азимут и цвета берутся из констант Scene.
-// Каждый бокс целиком стоит на полу и не пересекается с остальными.
-std::vector<Box>      generate_boxes(std::uint32_t _seed);
+// Каждый бокс целиком стоит на полу на высоте _floor_height и не пересекается с остальными.
+std::vector<Box>      generate_boxes(std::uint32_t _seed, float _floor_height = 0.f);
 
 #endif

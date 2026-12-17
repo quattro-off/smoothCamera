@@ -32,7 +32,7 @@ Color random_color(std::mt19937& _rng)
 }
 
 
-std::vector<Box> generate_boxes(std::uint32_t _seed)
+std::vector<Box> generate_boxes(std::uint32_t _seed, float _floor_height)
 {
     std::mt19937 rng(_seed);
 
@@ -57,7 +57,7 @@ std::vector<Box> generate_boxes(std::uint32_t _seed)
 
         for (int attempt = 0; attempt < max_attempts; ++attempt)
         {
-            box.position = {coordinate(rng), 0.f, coordinate(rng)};
+            box.position = {coordinate(rng), _floor_height, coordinate(rng)};
 
             // Круги-ограждения радиуса radius*sqrt2: боксы в них вписаны, поэтому
             // непересекающиеся круги дают непересекающиеся боксы при любом азимуте.
@@ -79,8 +79,9 @@ std::vector<Box> generate_boxes(std::uint32_t _seed)
     return boxes;
 }
 
-Scene::Scene(std::uint32_t _seed)
-    : boxes(generate_boxes(_seed))
+Scene::Scene(std::uint32_t _seed, float _floor_height)
+    : boxes(generate_boxes(_seed, _floor_height))
+    , floor_height(_floor_height)
 {
     box = LoadModelFromMesh(GenMeshCube(1.f, 1.f, 1.f));
 }
@@ -93,23 +94,25 @@ Scene::~Scene()
 
 void Scene::draw() const
 {
-    DrawPlane({0.f, 0.f, 0.f}, {floor_size, floor_size}, floor_color);
+    DrawPlane({0.f, floor_height, 0.f}, {floor_size, floor_size}, floor_color);
 
     const float half = floor_size * 0.5f;
+    const float grid = floor_height + grid_y;     // сетка приподнята над полом (z-fighting)
     const int lines = static_cast<int>(floor_size / grid_step) + 1;
     for (int i = 0; i < lines; ++i)
     {
         const float offset = -half + i * grid_step;
 
-        DrawLine3D({-half, grid_y, offset}, {half, grid_y, offset}, grid_color);
-        DrawLine3D({offset, grid_y, -half}, {offset, grid_y, half}, grid_color);
+        DrawLine3D({-half, grid, offset}, {half, grid, offset}, grid_color);
+        DrawLine3D({offset, grid, -half}, {offset, grid, half}, grid_color);
     }
 
     for (const Box& item : boxes)
     {
-        // Основание единичного куба на y = -0.5, поэтому центр поднимаем на половину высоты.
-        // радиус - половина ширины, поэтому ширина и длина удваиваются.
-        const Vector3 center {item.position.x, item.height * 0.5f, item.position.z};
+        // Основание единичного куба на y = -0.5, поэтому центр поднимаем на половину высоты
+        // над основанием бокса (item.position.y - пол). Радиус - половина ширины, поэтому
+        // ширина и длина удваиваются.
+        const Vector3 center {item.position.x, item.position.y + item.height * 0.5f, item.position.z};
         const Vector3 scale {item.radius*2.f, item.height, item.radius*2.f};
         DrawModelEx(box, center, {0.f, 1.f, 0.f}, item.yaw, scale, item.color);
     }
@@ -117,7 +120,7 @@ void Scene::draw() const
 
 double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const
 {
-    double contact = floor_contact(_from, _to, _radius, floor_size);
+    double contact = floor_contact(_from, _to, _radius, floor_size, floor_height);
 
     // Габаритный ящик отрезка с запасом на сферу: бокс вне его проверять не нужно.
     const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,
@@ -127,14 +130,17 @@ double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radiu
 
     for (const Box& item : boxes)
     {
+        // Габаритная проверка по фактическому положению бокса: основание на item.position.y
+        // (пол), верх на item.position.y + height.
         if (item.position.x + item.radius < low[0] || item.position.x - item.radius > high[0]
-            || item.height < low[1] || item.position.z + item.radius < low[2] || item.position.z - item.radius > high[2])
+            || item.position.y + item.height < low[1] || item.position.z + item.radius < low[2]
+            || item.position.z - item.radius > high[2])
             continue;
 
         // Бокс приближается цилиндром от пола до вершины: цилиндр вписан в бокс,
         // углы бокса за цилиндром не покрыты.
-        const osg::Vec3d axis(item.position.x, 0.0, item.position.z);
-        contact = std::min(contact, obstacles_contact(_from, _to, axis, item.radius, item.height, _radius));
+        const osg::Vec3d axis(item.position.x, item.position.y, item.position.z);
+        contact = std::min(contact, obstacles_contact(_from, _to, axis, item.radius, item.height, _radius, floor_height));
     }
 
     return contact;
