@@ -14,7 +14,7 @@ constexpr double    rad_in_deg = pi / 180.0;           // radians in one degree
 constexpr double    deg_in_rad = 180.0 / pi;           // degrees in one radian
 constexpr double    no_limit = std::numeric_limits<double>::infinity();
 
-// Spring decay over one halflife: 1.678 is the root of the equation (1 + x)·e^(-x) = 1/2.
+// Spring decay over one halflife: 1.678 is the root of the equation (1 + x)*e^(-x) = 1/2.
 constexpr double    spring_decay_per_halflife = 1.6783469900166605;
 
 // A remaining difference of offset limits smaller than this value is cleared at once and taken exactly.
@@ -289,7 +289,7 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
 
     if (view <= third_person)
     {
-        // The stretch from first person to third: C = E + v·[S(a) + L(a)·d(v)].
+        // The stretch from first person to third: C = E + v*[S(a) + L(a)*d(v)].
         osg::Vec3d arc = _config.view_arc;
         arc.normalize();
         const osg::Vec3d right(-std::sin(_look[0]), 0.0, std::cos(_look[0]));

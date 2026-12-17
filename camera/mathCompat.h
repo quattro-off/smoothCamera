@@ -3,26 +3,26 @@
 // Small additions to osgMath that the library itself does not provide.
 // All functions operate on osgMath types and preserve the behavior of
 // the project's former math:
-//   normalize – makes a quaternion unit (the Quat class of this fork
+//   normalize - makes a quaternion unit (the Quat class of this fork
 //     has no normalize() of its own);
-//   fromToRotation – the minimal rotation from one direction to another
+//   fromToRotation - the minimal rotation from one direction to another
 //     with a controllable axis for opposite directions (needed by the
 //     solver's steering step: a hinge axis must be the hinge's axis);
-//   quatFromMatrix – a quaternion from a matrix in the notation of
+//   quatFromMatrix - a quaternion from a matrix in the notation of
 //     osgMath, as the skeleton loader keeps the node matrix and as
 //     makeRotate writes it (the rows of the rotation block are the bone
 //     axes); the rotation block of that matrix may be multiplied by a
-//     scale or contain a reflection — as with skeleton leaves; the stock
+//     scale or contain a reflection - as with skeleton leaves; the stock
 //     Matrixd::getRotate() does not survive scale or reflection;
-//   quatFromEuler / eulerFromQuat – Euler angles to a quaternion and
+//   quatFromEuler / eulerFromQuat - Euler angles to a quaternion and
 //     back (yaw around Z, pitch around the new Y, roll around the new
-//     X — the same angles as in JointLimits; when the yaw and roll axes
+//     X - the same angles as in JointLimits; when the yaw and roll axes
 //     coincide, the whole rotation is assigned to yaw);
-//   positionFromMatrix / positionToMatrix / matrixFromQuat – the
+//   positionFromMatrix / positionToMatrix / matrixFromQuat - the
 //     translation of a matrix and a rotation matrix from a quaternion;
-//   isFinite / isValid – numeric checks that account for more than NaN,
+//   isFinite / isValid - numeric checks that account for more than NaN,
 //     also rejecting infinity (Vec3d::valid() only catches NaN);
-//   operator<< – Vec3d output to a stream (in osgMath formatting goes
+//   operator<< - Vec3d output to a stream (in osgMath formatting goes
 //     through fmt).
 
 #include <osg/Matrixd>
@@ -132,7 +132,7 @@ inline bool fromToRotation(const Vec3d& from, const Vec3d& to,
     return isValid(rotation);
 }
 
-/* The same without an output parameter; on failure — an identity rotation. */
+/* The same without an output parameter; on failure - an identity rotation. */
 inline Quatd fromToRotation(const Vec3d& from, const Vec3d& to)
 {
     Quatd rotation;
@@ -178,10 +178,10 @@ inline void matrixFromQuat(Matrixd& mat, Quatd orientation)
     osg::positionToMatrix(mat, l_);
 }
 
-/* Rotation quaternion from a matrix in the notation of osgMath: a 4×4
+/* Rotation quaternion from a matrix in the notation of osgMath: a 4x4
  * matrix with the translation in the last row, as the skeleton loader
  * keeps the node matrix (it transposes the matrix of the file) and as
- * makeRotate writes it — the rows of the rotation block are the bone
+ * makeRotate writes it - the rows of the rotation block are the bone
  * axes. Taken in the column-vector notation of the file, the rotation
  * block may be multiplied by a uniform scale or contain a reflection
  * (such blocks occur in skeleton leaves *Nub): the block is normalized
@@ -191,7 +191,7 @@ inline Quatd quatFromMatrix(const Matrixd& mat)
 {
     // The rotation block of the file (column-vector notation): its column c
     // is the image of the bone axis c. In the matrix of osgMath the same
-    // numbers lie transposed — the axes are the rows — so the indices are
+    // numbers lie transposed - the axes are the rows - so the indices are
     // swapped here; what follows is written for the block of the file.
     const double b00 = mat(0, 0), b01 = mat(1, 0), b02 = mat(2, 0);
     const double b10 = mat(0, 1), b11 = mat(1, 1), b12 = mat(2, 1);
@@ -252,9 +252,9 @@ inline Quatd quatFromMatrix(const Matrixd& mat)
     return q;
 }
 
-/* Quaternion from Euler angles (radians): yaw – rotation around Z, then
- * pitch – around the new Y axis, then roll – around the new X axis (along
- * the bone, i.e. twisting — the same angles as in JointLimits).
+/* Quaternion from Euler angles (radians): yaw - rotation around Z, then
+ * pitch - around the new Y axis, then roll - around the new X axis (along
+ * the bone, i.e. twisting - the same angles as in JointLimits).
  * Positive yaw takes the bone end toward +Y, positive pitch toward -Z,
  * so the signs match the JointLimits ranges. */
 inline Quatd quatFromEuler(double yaw, double pitch, double roll)
@@ -274,7 +274,7 @@ inline Quatd quatFromEuler(double yaw, double pitch, double roll)
 
 /* Euler angles from a quaternion, the inverse of quatFromEuler: the
  * components of the result are (yaw, pitch, roll). The quaternion is
- * normalized first. Ranges: yaw and roll in (-π, π], pitch in [-π/2, π/2]. */
+ * normalized first. Ranges: yaw and roll in (-pi, pi], pitch in [-pi/2, pi/2]. */
 inline Vec3d eulerFromQuat(const Quatd& q)
 {
     Quatd unit = q;
@@ -286,8 +286,8 @@ inline Vec3d eulerFromQuat(const Quatd& q)
     if (std::abs(sinPitch) > 1.0 - 1e-12)
     {
         // The yaw and roll axes coincide (gimbal lock): only their
-        // difference (yaw − roll) is defined at pitch = +π/2 or their
-        // sum (yaw + roll) at pitch = −π/2; the whole rotation is
+        // difference (yaw - roll) is defined at pitch = +pi/2 or their
+        // sum (yaw + roll) at pitch = -pi/2; the whole rotation is
         // assigned to yaw, twisting is counted as zero.
         const double yaw = sinPitch > 0.0 ? 2.0 * std::atan2(-unit.x(), unit.y())
                                           : 2.0 * std::atan2(unit.z(), unit.w());
@@ -312,7 +312,7 @@ inline void eulerFromQuat(const Quatd& q, double& yaw, double& pitch, double& ro
 }
 
 /* The pose from a position (m) and Euler angles (degrees): yaw, then pitch, then roll. The first
- * row of the matrix is the "forward" axis: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw));
+ * row of the matrix is the "forward" axis: (cos(pitch)*cos(yaw), sin(pitch), cos(pitch)*sin(yaw));
  * positive yaw turns right, pitch lifts the nose up, roll banks right. Computed
  * through quatFromEuler() (a different axis frame: X - forward, Y - right, Z - up): it is
  * given (yaw, -pitch, -roll), then rows and columns are swapped Y <-> Z. */
@@ -342,8 +342,8 @@ inline Matrixd matrixFromEuler(double x, double y, double z, double yaw, double 
 
 /* Euler angles (degrees) from a matrix: the inverse of matrixFromEuler(). The matrix is
  * moved into the quatFromEuler() axis frame by swapping rows and columns (Y <-> Z); the
- * angles there are (yaw, -pitch, -roll), so the signs are restored. Ranges: yaw and roll ±180,
- * pitch ±90. */
+ * angles there are (yaw, -pitch, -roll), so the signs are restored. Ranges: yaw and roll +/-180,
+ * pitch +/-90. */
 inline void eulerFromMatrix(const Matrixd& m, double& yaw, double& pitch, double& roll)
 {
     constexpr int project_axis_of_axis[3] = {0, 2, 1};
@@ -373,7 +373,7 @@ inline Vec3d eulerDegFromMatrixPrev(const Matrixd& pose, const Vec3d& _previous)
     constexpr double    singular_zone = 2e-6;
     const Matrixd matrix = pose;
 
-    // The first row is the "forward" axis: (cos(pitch)·cos(yaw), sin(pitch), cos(pitch)·sin(yaw)).
+    // The first row is the "forward" axis: (cos(pitch)*cos(yaw), sin(pitch), cos(pitch)*sin(yaw)).
     const double sin_pitch = std::clamp(matrix(0, 1), -1.0, 1.0);
     const double cos_pitch = std::sqrt(std::max(0.0, 1.0 - sin_pitch * sin_pitch));
 
