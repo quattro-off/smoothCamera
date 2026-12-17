@@ -70,6 +70,7 @@ if(SMOOTHCAMERA_BUILD_TESTS)
         tests/testScalarTransition.cpp
         tests/testPoseMath.cpp
         tests/testCameraRig.cpp
+        tests/testArcSide.cpp
         tests/testFreeCamera.cpp
         tests/testFreeCameraMode.cpp
         tests/testPanel.cpp

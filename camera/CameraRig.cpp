@@ -298,9 +298,19 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
     if (view <= third_person)
     {
         // The stretch from first person to third: C = E + v*[S(a) + L(a)*d(v)].
-        osg::Vec3d arc = _config.view_arc;
-        arc.normalize();
+        // The detour arc (5.3): A_t is the eyes look direction projected onto the
+        // horizontal plane, A_d the direction from the camera's current pose to
+        // the eye point projected the same way. The arc bends while the look
+        // agrees with that heading (dot > 0); the side from select_arc_side turns
+        // the bulge along the camera's horizontal right axis. With no arc the
+        // offset pulls straight back.
         const osg::Vec3d right(-std::sin(_look[0]), 0.0, std::cos(_look[0]));
+        const osg::Vec3d look_dir(_eyes(0, 0), 0.0, _eyes(0, 2));
+        const osg::Vec3d camera = _state.last_pose.getTrans();
+        const osg::Vec3d path_dir(eyes[0] - camera[0], 0.0, eyes[2] - camera[2]);
+        osg::Vec3d arc = -forward;
+        if (look_dir * path_dir > 0.0)
+            arc = right * select_arc_side(look_dir, path_dir);
         const osg::Vec3d direction = slerp_direction(arc, -forward, view, right);
 
         placement.position = led + (node_world + direction * arm) * view;
@@ -901,6 +911,16 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
     return output;
 }
 
+}
+
+
+// Detour arc side from the azimuth rule (TZ, 5.3). See CameraRig.h.
+int select_arc_side(const osg::Vec3d& _look_dir, const osg::Vec3d& _path_dir)
+{
+    // The side is the sign of the Y component of the cross product; parallel
+    // directions carry no lateral signal and keep the stable side (+1).
+    const double cross_y = _look_dir[2] * _path_dir[0] - _look_dir[0] * _path_dir[2];
+    return cross_y >= 0.0 ? 1 : -1;
 }
 
 

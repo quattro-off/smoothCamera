@@ -20,6 +20,25 @@
 // an error (5.8): the camera stays at the eye point, and collision_error is raised in the frame output.
 using CollisionCast = std::function<double(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius)>;
 
+// Detour arc side from the azimuth rule (TZ, 5.3). The arc between first person
+// and third person bends around the character instead of through it.
+// A_t is the eyes pose's look direction projected onto the horizontal plane
+// (its forward row with Y zeroed); A_d is the direction from the camera's
+// current position to the eye point, projected the same way - the way the
+// camera is heading. Zero the Y components of both before comparing azimuths:
+// the dot gate below is sensitive to them, the cross product's Y component is not.
+//
+// The arc is used while the look agrees with that heading (A_t * A_d > 0);
+// otherwise the camera pulls straight back with no bulge. The side is the sign
+// of the Y component of A_t ^ A_d and scales the bulge along the camera's
+// horizontal right axis: +1 bulges toward the camera's right, -1 toward its
+// left. Parallel directions carry no lateral signal and keep the stable side
+// (+1). The clearance tie-break of TZ 5.3 (comparing the two mirror candidates
+// against the character AABB and obstacles) is deferred until the character
+// AABB is wired in.
+// Returns -1 or +1.
+int select_arc_side(const osg::Vec3d& _look_dir, const osg::Vec3d& _path_dir);
+
 // Which setting is wrong.
 struct ConfigError
 {

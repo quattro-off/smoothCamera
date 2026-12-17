@@ -13,9 +13,9 @@ namespace
     const osg::Matrixd kBackToWall = test::makePose(0.0, 1.6, 0.0, 180.0, 0.0, 0.0);
 }
 
-// Переход третий вид -> первый вид с дугой по умолчанию: флаг скрытия включается при view = 0,11, когда
-// камера в 0,34 м над точкой глаз, и расстояние до точки глаз не меньше радиуса головы (0,15 м) плюс
-// половина диагонали ближней плоскости (0,09 м).   // ТЗ, критерий 9
+// Переход третий вид -> первый вид: флаг скрытия включается при view ≈ 0,10, камера не поднимается
+// над точкой глаз (горизонтальная дуга, ТЗ 5.3), и расстояние до точки глаз не меньше радиуса головы
+// (0,15 м) плюс половина диагонали ближней плоскости (0,09 м).   // ТЗ, критерий 9
 TEST(Body, HiddenWhenCameraReachesHead)
 {
     const CameraConfig config;
@@ -39,8 +39,10 @@ TEST(Body, HiddenWhenCameraReachesHead)
 
         test::note(std::format("body hidden at view {:.4f}: camera {:.4f} m above the eyes, {:.4f} m from them",
                                s.state.view.value, height, distance));
-        EXPECT_NEAR(s.state.view.value, 0.11, 0.01);
-        EXPECT_GE(height, 0.33);
+        EXPECT_NEAR(s.state.view.value, 0.10, 0.01);
+        // Дуга не поднимается над персонажем (ТЗ 5.3): глаза на 1,6 м, персонаж на 1,8 м -
+        // камера остаётся не выше макушки.
+        EXPECT_LE(height, 0.2);
         EXPECT_GE(distance, 0.15 + 0.09);
 
         found = true;
