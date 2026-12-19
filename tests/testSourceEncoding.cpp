@@ -49,6 +49,7 @@ TEST(SourceEncoding, CameraSolverIsAscii)
 
     // Фиксированный состав CameraSolver (ТЗ, 5.1): решатель, риг, коллизии, математика.
     const std::vector<std::string> expected = {
+        "CameraAngles.h",
         "CameraRig.h",        "CameraRig.cpp",
         "Collision.h",        "Collision.cpp",
         "ScalarTransition.h", "ScalarTransition.cpp",

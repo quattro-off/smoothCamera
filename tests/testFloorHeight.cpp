@@ -293,6 +293,32 @@ TEST(FloorGeneration, SameSeedAndValidation)
     EXPECT_FALSE(validate_floor_height(-std::numeric_limits<float>::infinity()));
 }
 
+// Конфигурация сцены (ТЗ, раздел 7): высота пола хранится в SceneConfig и проверяется
+// validate() - конечна и в диапазоне [-10.0, 10.0]; по умолчанию это ноль.
+TEST(FloorGeneration, SceneConfigValidatesFloorHeight)
+{
+    SceneConfig config;
+    EXPECT_EQ(config.floor_height, 0.0f);
+    EXPECT_TRUE(config.validate());
+
+    for (const float height : {-10.0f, -3.75f, 0.0f, 7.25f, 10.0f})
+    {
+        config.floor_height = height;
+        EXPECT_TRUE(config.validate()) << height;
+    }
+
+    for (const float height : {-10.001f, 10.001f, std::numeric_limits<float>::quiet_NaN(),
+                                std::numeric_limits<float>::infinity()})
+    {
+        config.floor_height = height;
+        EXPECT_FALSE(config.validate()) << height;
+    }
+
+    // Высота, сгенерированная фабрикой сцены, всегда даёт верную конфигурацию.
+    config.floor_height = random_floor_height(777u);
+    EXPECT_TRUE(config.validate());
+}
+
 // Персонаж при высоте пола (ТЗ, 1.2, критерий 27): стопы на уровне пола при любой
 // его высоте, глаза над полом на eye_height, ходьба держит персонажа на полу.
 TEST(FloorHeight, CharacterStandsOnFloor)

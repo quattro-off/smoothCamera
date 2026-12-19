@@ -1,5 +1,6 @@
 #include "CameraStatus.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
@@ -22,15 +23,15 @@ constexpr Color       text_color {70, 74, 82, 255};
 constexpr double      first_person = 0.0;
 constexpr double      orbit_camera = 2.0;
 
-// Название режима по состоянию рига. Свободная камера независима: панель в ней -
-// поездка к позе из GUI, а не отдельный режим.
+// Название режима по состоянию рига. Режим панели - не режим камеры (ТЗ, 1.1, 5.10): поездка
+// к позе из GUI идёт внутри свободной камеры, а поездка к персонажу - выход из неё.
 const char* mode_name(const CameraState& _state)
 {
     if (_state.free_camera.active)
         return _state.panel.active ? "free camera, pose ride" : "free camera";
 
     if (_state.panel.active)
-        return _state.panel.returning_to_character ? "panel, returning to the character" : "panel, pose ride";
+        return _state.panel.returning_to_character ? "returning to the character" : "pose ride";
 
     if (_state.view_goal == first_person)
         return "first person";
@@ -54,11 +55,21 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
         std::format("Aim: {:.2f}   FOV: {:.1f}   Body: {}", _state.aim.value, _output.fovy,
                     _output.hide_body ? "hidden" : "shown"),
         "1 first person, 2 third person, 3 orbit camera, 4 free camera, hold Shift to aim, T teleport",
-        free ? "WASD/QE move the camera, hold the right mouse button to look; panel: Apply/Random"
+        free ? "WASD/QE move the camera, hold the right mouse button to look; panel: Apply/Random; 1, 2, 3 return to the character"
              : "Hold the right mouse button to look; wheel: zoom; WASD: walk",
     };
 
     const int top = GetScreenHeight() - status_margin - int(lines.size()) * line_step + (line_step - text_size);
+
+    // Подложка под строками: тёмный текст читается и на тёмном полу, и на светлом фоне.
+    int width = 0;
+    for (const std::string& line : lines)
+        width = std::max(width, MeasureText(line.c_str(), text_size));
+
+    constexpr int     pad = 6;          // отступ текста от краёв подложки
+    const int height = (int(lines.size()) - 1) * line_step + text_size + 2 * pad;
+    DrawRectangle(status_x - pad, top - pad, width + 2 * pad, height, Fade(RAYWHITE, 0.8f));
+
     for (std::size_t i = 0; i < lines.size(); ++i)
         DrawText(lines[i].c_str(), status_x, top + int(i) * line_step, text_size, text_color);
 }

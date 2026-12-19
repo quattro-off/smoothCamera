@@ -23,12 +23,22 @@ inline float random_floor_height(std::uint32_t _seed)
     return random_float(rng, floor_height_min, floor_height_max);
 }
 
-// Проверка значения: конечное и в диапазоне [-10.0, 10.0] (ТЗ, SceneConfig::validate()).
+// Проверка значения: конечное и в диапазоне [-10.0, 10.0] (ТЗ, раздел 7).
 inline bool validate_floor_height(float _height)
 {
     return std::isfinite(_height)
         && _height >= floor_height_min
         && _height <= floor_height_max;
 }
+
+// Конфигурация созданной сцены (ТЗ, 1.2 и раздел 7): высота пола, которую фабрика сцены
+// генерирует один раз; в течение жизни сцены значение доступно для чтения и не изменяется.
+struct SceneConfig
+{
+    float       floor_height = 0.0f;     // м, положение плоскости пола по Y
+
+    // Верно, если высота пола конечна и лежит в диапазоне [-10.0, 10.0].
+    bool        validate() const { return validate_floor_height(floor_height); }
+};
 
 #endif

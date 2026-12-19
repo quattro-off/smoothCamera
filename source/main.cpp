@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <numbers>
 #include <random>
 
 #include "raylib.h"
@@ -28,7 +29,7 @@ constexpr double      aim_on = 1.0;
 // на чувствительность камеры (у неё уже поле зрения).
 constexpr double      look_sensitivity = 0.0025;
 
-// Орбитальная камера: изменение расстояния на щелчок колеса, м (колесо от себя - отъезд).
+// Орбитальная камера: изменение расстояния на щелчок колеса, м (колесо от себя - камера ближе).
 constexpr double      zoom_step = 0.5;
 
 // Что игрок требует от камеры за кадр.
@@ -107,16 +108,18 @@ CameraCommand read_command(double& _view, bool& _free)
     return command;
 }
 
-// Поза свободной камеры в пределах: наклон - в пределах наклона камеры, крен всегда ноль
-// (ТЗ, 1.1). Положение ограничивает limit_pose пределами сцены.
+// Поза свободной камеры в пределах: наклон - в пределах наклона камеры (ТЗ, 1.1). У камеры только
+// два угла: из позы берутся Yaw и Pitch, крена нет; поза собирается двухугловым конструктором.
+// Положение ограничивает limit_pose пределами сцены.
 osg::Matrixd clamp_free_pose(const osg::Matrixd& _pose, double _pitch_limit_deg)
 {
-    const osg::Vec3d position = _pose.getTrans();
-    osg::Vec3d angles;
-    osg::eulerFromMatrix(_pose, angles.x, angles.y, angles.z);
+    constexpr double rad_in_deg = std::numbers::pi / 180.0;
 
-    const double pitch = std::clamp(double(angles.y), -_pitch_limit_deg, _pitch_limit_deg);
-    return osg::matrixFromEuler(position[0], position[1], position[2], angles.x, pitch, 0.0);
+    const osg::Vec3d position = _pose.getTrans();
+    const YawPitch look = yawPitchFromLook(_pose, 0.0);
+
+    const double limit = _pitch_limit_deg * rad_in_deg;
+    return cameraPoseFromYawPitch(position, look[yaw_index], std::clamp(look[pitch_index], -limit, limit));
 }
 
 // Мышь поворачивает голову персонажа, а на орбите свободной камеры - саму орбиту.
@@ -193,15 +196,22 @@ void run()
         if (free_mode && !was_free)
             panel.set_pose(output.pose);
 
+        // Выход из свободной камеры (ТЗ, 5.10): камера возвращается к позе и полю зрения связанного
+        // режима поездкой, без скачка. С этого момента свободная камера закрыта для ввода: WASD и мышь
+        // её больше не двигают.
+        if (was_free && !free_mode)
+            rig.follow(view, command.aim);
+
         // Мышь поворачивает голову персонажа, а на орбите - саму орбиту. В свободной
         // камере мышью управляет решатель свободной камеры.
         if (!free_mode)
             turn_by_mouse(character, command, rig.save().view_goal == orbit_camera, output.sensitivity);
 
-        if (IsKeyPressed(KEY_T))
+        // Телепорт в противоположную точку пола: переходы завершаются на месте,
+        // камера сразу встаёт относительно новой позы головы. В свободной камере персонаж
+        // неподвижен (ТЗ, 1.1) - клавиша не действует.
+        if (!free_mode && IsKeyPressed(KEY_T))
         {
-            // Телепорт в противоположную точку пола: переходы завершаются на месте,
-            // камера сразу встаёт относительно новой позы головы.
             character.position = osg::Vec3d(-character.position[0], character.floor_height, -character.position[2]);
             rig.teleport(character.head());
         }
@@ -252,7 +262,7 @@ void run()
                 const auto target_pose = clamp_free_pose(limit_pose(panel.pose(), scene.floor_height())
                                                         , config.free_camera_pitch_limit);
                 panel.set_pose(target_pose);
-                rig.set_panel_target(target_pose, output.fovy);
+                rig.set_panel_target(target_pose);
                 break;
             }
 
@@ -261,7 +271,7 @@ void run()
                 const auto target_pose = clamp_free_pose(limit_pose(random_pose(rng, scene.floor_height()), scene.floor_height())
                                                         , config.free_camera_pitch_limit);
                 panel.set_pose(target_pose);
-                rig.set_panel_target(target_pose, output.fovy);
+                rig.set_panel_target(target_pose);
                 break;
             }
 

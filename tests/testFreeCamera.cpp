@@ -36,7 +36,9 @@ namespace
 }
 
 // Положение и ориентация: для 100 000 случайных наборов углов (±180° и ±85°) и расстояний (1...8 м) угол
-// между осью взгляда камеры и направлением на точку глаз не больше 10⁻⁶°, крен - не больше 10⁻⁹°.   // ТЗ, критерий 16
+// между осью взгляда камеры и направлением на точку глаз не больше 10⁻⁶°; построенная матрица соответствует
+// уровню без крена: оси камеры ортонормированы, и матрица совпадает с cameraPoseFromYawPitch(position, yaw, pitch)
+// по углам каналов.   // ТЗ, критерий 16, Р-14
 TEST(FreeCamera, LooksAtCharacterAndStaysLevel)
 {
     std::mt19937_64 rng(16);
@@ -49,7 +51,8 @@ TEST(FreeCamera, LooksAtCharacterAndStaysLevel)
     const CameraState orbit = stand.rig().save();
 
     double worst_angle = 0.0;
-    double worst_roll = 0.0;
+    double worst_level = 0.0;       // наибольшее отличие матрицы от двухуглового конструктора
+    double worst_axes = 0.0;        // наибольшее отклонение осей от ортонормированных
     for (int sample = 0; sample < 100000; ++sample)
     {
         CameraState state = orbit;
@@ -66,13 +69,24 @@ TEST(FreeCamera, LooksAtCharacterAndStaysLevel)
 
         ASSERT_TRUE(test::finiteOutput(output));
         worst_angle = std::max(worst_angle, std::abs(angle));
-        worst_roll = std::max(worst_roll, std::abs(test::anglesOf(output.pose)[2]));
+
+        // Уровень без крена: ориентация построена двухугловым конструктором из углов каналов.
+        const osg::Matrixd expected = cameraPoseFromYawPitch(output.pose.getTrans(), state.free_yaw.value, state.free_pitch.value);
+        worst_level = std::max(worst_level, test::matrixDifference(output.pose, expected));
+
+        const osg::Vec3d up(output.pose(1, 0), output.pose(1, 1), output.pose(1, 2));
+        const osg::Vec3d right(output.pose(2, 0), output.pose(2, 1), output.pose(2, 2));
+        worst_axes = std::max({worst_axes,
+                               std::abs(forward.length() - 1.0), std::abs(up.length() - 1.0), std::abs(right.length() - 1.0),
+                               std::abs(forward * up), std::abs(forward * right), std::abs(up * right)});
     }
 
-    test::note(std::format("free camera, 100000 random orbits: the view axis misses the eye point by {:.2e} deg, roll {:.2e} deg",
-                           worst_angle, worst_roll));
+    test::note(std::format("orbit camera, 100000 random orbits: the view axis misses the eye point by {:.2e} deg, "
+                           "matrix {:.2e} from cameraPoseFromYawPitch, axes {:.2e} from orthonormal",
+                           worst_angle, worst_level, worst_axes));
     EXPECT_LE(worst_angle, 1e-6);
-    EXPECT_LE(worst_roll, 1e-9);
+    EXPECT_LE(worst_level, 1e-12);
+    EXPECT_LE(worst_axes, 1e-12);
 }
 
 // Цель наклона за пределом и цель расстояния за пределом: значения останавливаются на границе.   // ТЗ, критерий 16

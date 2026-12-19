@@ -12,6 +12,7 @@
 #include <osg/Vec3d>
 
 #include "mathCompat.h"
+#include "CameraAngles.h"
 #include "ScalarTransition.h"
 
 // Collision check: a sphere of radius _radius travels from point _from to point _to.
@@ -36,6 +37,10 @@ using CollisionCast = std::function<double(const osg::Vec3d& _from, const osg::V
 // (+1). The clearance tie-break of TZ 5.3 (comparing the two mirror candidates
 // against the character AABB and obstacles) is deferred until the character
 // AABB is wired in.
+// The decision is taken once per view segment, from the camera pose of the
+// previous frame, and kept until the segment ends (CameraState::arc_*): the
+// azimuth between the camera and the look changes when the head turns too, and
+// re-deciding every frame switched the arc off and on for one frame.
 // Returns -1 or +1.
 int select_arc_side(const osg::Vec3d& _look_dir, const osg::Vec3d& _path_dir);
 
@@ -46,10 +51,11 @@ struct ConfigError
     const char*     reason;             // what is wrong
 };
 
-// A snapshot of another version is not restored.
+// A snapshot of another version or of another configuration is not restored.
 enum class RestoreError
 {
-    version
+    version,
+    config
 };
 
 // All mechanism parameters (TZ, section 8). Default values are starting points for tuning.
@@ -67,7 +73,6 @@ struct CameraConfig
     double          arm_length_aim = 1.6;               // m, when aiming
     osg::Vec3d      shoulder {0.0, 0.2, 0.5};           // m, third-person node
     osg::Vec3d      shoulder_aim {0.0, 0.0, 0.6};       // m, node when aiming
-    osg::Vec3d      view_arc {0.0, 1.0, 0.0};           // the direction toward which the offset turns on the path to first person
 
     // Fields of view, degrees (vertical).
     double          fov_third = 60.0;
@@ -84,9 +89,9 @@ struct CameraConfig
     double          free_max_distance = 8.0;            // m
     double          free_turn_duration = 0.03;          // s/rad
     double          free_zoom_duration = 0.20;          // s/m
-    double          free_yaw_stop_duration = 0.03;      // s, duration of the path per 1 rad
-    double          free_pitch_stop_duration = 0.03;    // s, duration of the path per 1 rad
-    double          free_distance_stop_duration = 0.20; // s, duration of the path per 1 m
+    double          free_yaw_stop_duration = 0.03;      // s, braking time at zero remaining path
+    double          free_pitch_stop_duration = 0.03;    // s, braking time at zero remaining path
+    double          free_distance_stop_duration = 0.20; // s, braking time at zero remaining path
     double          free_swing_speed = 9.0;             // m/s, camera speed on the path between third person and the orbit camera
 
     // Independent free camera (TZ, 1.1, 14.2): separated from the character, moves and
@@ -94,6 +99,7 @@ struct CameraConfig
     double          free_camera_move_speed = 6.0;           // m/s, linear speed of the WASD/QE movement
     double          free_camera_mouse_sensitivity = 0.0025; // rad per 1 px of the relative mouse movement
     double          free_camera_pitch_limit = 85.0;         // degrees; below 90
+    double          free_camera_fov = 60.0;                 // degrees; fixed field of view of the free camera, taken at entry
 
     // Following, obstacles, hiding the body.
     double          follow_position_halflife = 0.10;    // s; 0 - no lag
@@ -103,12 +109,15 @@ struct CameraConfig
     double          hide_body_on_distance = 0.35;       // m
     double          hide_body_off_distance = 0.50;      // m
 
-    // Panel mode.
+    // Pose ride from the GUI (the panel, TZ, 5.10).
     double          panel_speed = 4.0;                  // m/s
     double          panel_angular_speed = 90.0;         // degrees/s
     double          panel_min_duration = 0.30;          // s
     double          panel_max_duration = 3.0;           // s
     double          panel_stop_duration = 0.30;         // s, panel channel braking at zero remaining path
+    double          panel_position_tolerance = 1e-6;    // m, remaining path of the x, y, z channels that counts as zero
+    double          panel_angle_tolerance = 1e-8;       // rad, the same for the yaw and pitch channels
+    double          panel_fov_tolerance = 1e-10;        // the same for the tan(fov/2) channel
 
     // Time step.
     double          max_dt = 0.1;                       // s
@@ -150,10 +159,10 @@ struct CameraOutput
     double          fovy = 0.0;            // degrees
     double          sensitivity = 1.0;     // mouse sensitivity multiplier
     double          weapon_fov = 0.0;      // degrees, for the separate weapon pass
-    bool            hide_body = false;     // hide body parts in this frame
+    bool            hide_body = false;     // hide the whole character mesh in this frame
     bool            collision_error = false;  // incorrect CollisionCast result in this frame
     bool            input_error = false;   // incorrect time step in this frame: state was not changed
-    bool            moving = false;        // a transition is running: view, aim, free camera channels, or panel pose
+    bool            moving = false;        // a transition is running: view, aim, orbit camera channels, or a pose ride
 };
 
 // Critically damped spring of the led point.
@@ -164,46 +173,58 @@ struct SpringState
     osg::Vec3d      last_target;           // previous target, for computing target velocity
 };
 
-// A trip to the panel-mode pose: seven scalar segments with a common duration.
+// A trip to a pose: six scalar segments with a common duration. There is no roll channel:
+// the orientation of the ride is two-angle (TZ, 5.7, 5.10).
 struct PanelTransitionState
 {
-    static constexpr std::size_t   channel_count = 7;
+    static constexpr std::size_t   channel_count = 6;
 
-    std::array<ScalarTransitionState, channel_count>   channels;   // x, y, z, yaw, pitch, roll, tan(fov/2); angles in rad
-    osg::Matrixd    target_pose;
-    double          target_fovy = 0.0;    // degrees
+    std::array<ScalarTransitionState, channel_count>   channels;   // x, y, z, yaw, pitch, tan(fov/2); angles in rad
+    osg::Matrixd    target_pose;           // the two-angle target: position, yaw and pitch
     double          segment_duration = 0.0;
     bool            active = false;               // panel mode is on: the camera is driven by the pose transition
     bool            returning_to_character = false;
-    std::array<double, channel_count>   previous_targets;   // previous frame target: for the moving-target velocity
-    std::array<double, channel_count>   target_velocity;    // per-frame target velocity, in channel units per second
+    std::array<double, channel_count>   previous_targets {};  // previous frame target: for the moving-target velocity
+    std::array<double, channel_count>   target_velocity {}; // per-frame target velocity, in channel units per second
 };
 
 // Independent free camera state (TZ, 1.1): the world pose moved and turned directly
-// by input. Roll is not stored and is always zero; the FOV is taken on entry and kept
-// constant in the mode.
+// by input. Roll is not stored and is always zero; the FOV is free_camera_fov taken
+// on entry at once and kept until the exit.
 struct FreeCameraState
 {
     bool            active = false;    // the mode is on
     osg::Vec3d      position;          // m, world coordinates
     double          yaw = 0.0;         // rad, continuous
     double          pitch = 0.0;       // rad, within +-free_camera_pitch_limit
-    double          fovy = 60.0;       // degrees, constant in the free mode
+    double          fovy = 60.0;       // degrees; free_camera_fov fixed at entry and unchanged until the exit
 };
 
-// Camera state: a plain data structure, it can be saved and restored as a whole.
+// Camera state: a plain data structure, it can be saved and restored as a whole. Every field starts from zero:
+// the angle arrays are zero-initialised explicitly (a std::array has no default constructor of its own).
 struct CameraState
 {
-    // 2: the independent free camera state was added (TZ, 1.1); snapshots of version 1 are not restored.
-    static constexpr std::uint32_t   current_version = 2;
+    // 4: six pose ride channels instead of seven, Yaw/Pitch angle fields instead of three Euler angles,
+    // another configuration; snapshots of older versions are not restored.
+    static constexpr std::uint32_t   current_version = 4;
 
     std::uint32_t       version = current_version;
+    std::uint64_t       config_fingerprint = 0;        // the configuration the state belongs to; written by save()
     ScalarTransitionState view;
     ScalarTransitionState aim;
     ScalarTransitionState free_yaw;       // rad, continuous unwrapped angle
     ScalarTransitionState free_pitch;     // rad
     ScalarTransitionState free_distance;  // m
     double              view_goal = 1.0;  // final view goal: the segment to it runs through stretches passing 1
+
+    // The detour arc of the stretch from first person to third person (5.3): the gate and the side
+    // are decided once per view segment, from the camera pose of the previous frame, and kept until
+    // the segment ends, so a head turn in the middle of the transition does not switch the arc.
+    bool                arc_stretch = false;        // the running view segment lies on that stretch
+    bool                arc_decided = false;        // the decision is taken; before it the offset pulls straight back
+    bool                arc_enabled = false;        // the arc bends around the character
+    int                 arc_side = 1;               // +1 - toward the camera's right, -1 - toward its left
+
     SpringState         follow_spring;
     bool                spring_started = false;
     double              collision_limit = std::numeric_limits<double>::infinity();   // offset limit lowered by contact; inf - no obstacle confines the camera
@@ -211,21 +232,23 @@ struct CameraState
     PanelTransitionState panel;
     FreeCameraState     free_camera;    // the independent free camera (TZ, 1.1)
     bool                hide_body = false;
-    osg::Vec3d          previous_pose_angles;   // degrees; previous frame look angles for a stable pose_angles()
+    YawPitch            previous_pose_yaw_pitch {};  // rad; previous frame look angles, for a continuous yaw and for holding it in the singular zone
     osg::Matrixd        last_eyes;              // previous frame head pose
-    osg::Matrixd        last_pose;              // previous frame output: panel segment starts are taken from it
-    osg::Vec3d          last_angles;            // rad
+    osg::Matrixd        last_pose;              // previous frame output: pose ride segments start from it
+    YawPitch            last_yaw_pitch {};       // rad; orientation of the previous frame output
     double              last_tan_half_fov = 0.0;
     bool                has_last = false;
     osg::Matrixd        earlier_pose;           // output one frame earlier: for velocities when entering the panel
-    osg::Vec3d          earlier_angles;
+    YawPitch            earlier_yaw_pitch {};    // rad
     double              earlier_tan_half_fov = 0.0;
     bool                has_earlier = false;
     double              last_step = 0.0;        // previous frame time step, seconds
 };
 
 // Camera movement mechanism (TZ, sections 5-7): first- and third-person views with aiming,
-// free camera around the character, panel mode. Knows nothing about raylib or the input method.
+// the orbit camera, the independent free camera and the pose ride from the GUI.
+// The camera has only two angular degrees of freedom, yaw and pitch: there is no roll anywhere.
+// Knows nothing about raylib or the input method.
 class CameraRig
 {
 public:
@@ -233,19 +256,20 @@ public:
     static std::expected<CameraRig, ConfigError>  create(const CameraConfig& _config);
 
     CameraOutput    update(const CameraInput& _input);                         // the time step is applied to current segments, then new targets are accepted
-    void            set_panel_target(const osg::Matrixd& _pose, double _fovy); // panel mode: a trip to the pose
-    void            follow(double _view, double _aim);                         // request to leave the panel without a jump
+    void            set_panel_target(const osg::Matrixd& _pose);               // GUI: a trip to the position and the yaw/pitch of the pose; the free camera FOV stays
+    void            follow(double _view, double _aim);                         // request to leave the free camera (the panel) without a jump: a ride back to the character
     void            teleport(const osg::Matrixd& _eyes);                       // atomic reset of dynamics to the new head pose
     std::expected<void, ConfigError> set_config(const CameraConfig& _config);  // an invalid configuration is not applied
     CameraOutput    state() const;
-    CameraState     save() const;
-    std::expected<void, RestoreError> restore(const CameraState& _state);      // a snapshot of another version is not applied
+    CameraState     save() const;                                              // the copy carries the fingerprint of the configuration
+    std::expected<void, RestoreError> restore(const CameraState& _state);      // a snapshot of another version or configuration is not applied
 
 private:
 
     explicit CameraRig(const CameraConfig& _config);
 
     CameraConfig        config_;
+    std::uint64_t       config_fingerprint_ = 0;   // the fingerprint of config_: a snapshot of another configuration is not restored
     CameraState         state_;
     CameraOutput        output_;
 };

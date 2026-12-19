@@ -33,7 +33,7 @@ namespace test
     constexpr double    kMinDuration = 0.18;
     constexpr double    kSpeedLimit = 1.93 / kMinDuration;
 
-    // Каналы перехода позы панели.
+    // Каналы поездки позы: x, y, z, yaw, pitch, tan(fov/2). Канала крена нет (ТЗ, 5.7, 5.10).
     enum Channel
     {
         channel_x,
@@ -41,7 +41,6 @@ namespace test
         channel_z,
         channel_yaw,
         channel_pitch,
-        channel_roll,
         channel_tan
     };
 
@@ -60,6 +59,20 @@ namespace test
     inline osg::Vec3d anglesOf(osg::Matrixd _pose, const osg::Vec3d& _previous)
     {
         return osg::eulerDegFromMatrixPrev(_pose,_previous);
+    }
+
+    // Углы камеры позы: только Yaw и Pitch читаются из строки «вперёд» (ТЗ, 5.7); крен позы отбрасывается.
+    inline YawPitch yawPitchOf(const osg::Matrixd& _pose, double _previous_yaw = 0.0)
+    {
+        return yawPitchFromLook(_pose, _previous_yaw);
+    }
+
+    // Та же поза без крена: положение прежнее, ориентация построена двухугловым конструктором из её Yaw/Pitch.
+    // Так риг видит целевую позу поездки и так же строит ориентацию во всех режимах.
+    inline osg::Matrixd levelPose(const osg::Matrixd& _pose, double _previous_yaw = 0.0)
+    {
+        const YawPitch look = yawPitchFromLook(_pose, _previous_yaw);
+        return cameraPoseFromYawPitch(_pose.getTrans(), look[yaw_index], look[pitch_index]);
     }
 
     // Голова стоящего персонажа: точка глаз на высоте 1,6 м, взгляд вправо и вниз, чтобы оси камеры
@@ -182,12 +195,17 @@ namespace test
     inline const char* stateDifference(const CameraState& _a, const CameraState& _b)
     {
         if (_a.version != _b.version) return "version";
+        if (_a.config_fingerprint != _b.config_fingerprint) return "config_fingerprint";
         if (!sameChannel(_a.view, _b.view)) return "view";
         if (!sameChannel(_a.aim, _b.aim)) return "aim";
         if (!sameChannel(_a.free_yaw, _b.free_yaw)) return "free_yaw";
         if (!sameChannel(_a.free_pitch, _b.free_pitch)) return "free_pitch";
         if (!sameChannel(_a.free_distance, _b.free_distance)) return "free_distance";
         if (_a.view_goal != _b.view_goal) return "view_goal";
+        if (_a.arc_stretch != _b.arc_stretch) return "arc_stretch";
+        if (_a.arc_decided != _b.arc_decided) return "arc_decided";
+        if (_a.arc_enabled != _b.arc_enabled) return "arc_enabled";
+        if (_a.arc_side != _b.arc_side) return "arc_side";
         if (!sameVector(_a.follow_spring.position, _b.follow_spring.position)) return "follow_spring.position";
         if (!sameVector(_a.follow_spring.velocity, _b.follow_spring.velocity)) return "follow_spring.velocity";
         if (!sameVector(_a.follow_spring.last_target, _b.follow_spring.last_target)) return "follow_spring.last_target";
@@ -195,14 +213,14 @@ namespace test
         if (_a.collision_limit != _b.collision_limit) return "collision_limit";
         if (_a.collision_target != _b.collision_target) return "collision_target";
         if (_a.hide_body != _b.hide_body) return "hide_body";
-        if (!sameVector(_a.previous_pose_angles, _b.previous_pose_angles)) return "previous_pose_angles";
+        if (_a.previous_pose_yaw_pitch != _b.previous_pose_yaw_pitch) return "previous_pose_yaw_pitch";
         if (!sameMatrix(_a.last_eyes, _b.last_eyes)) return "last_eyes";
         if (!sameMatrix(_a.last_pose, _b.last_pose)) return "last_pose";
-        if (!sameVector(_a.last_angles, _b.last_angles)) return "last_angles";
+        if (_a.last_yaw_pitch != _b.last_yaw_pitch) return "last_yaw_pitch";
         if (_a.last_tan_half_fov != _b.last_tan_half_fov) return "last_tan_half_fov";
         if (_a.has_last != _b.has_last) return "has_last";
         if (!sameMatrix(_a.earlier_pose, _b.earlier_pose)) return "earlier_pose";
-        if (!sameVector(_a.earlier_angles, _b.earlier_angles)) return "earlier_angles";
+        if (_a.earlier_yaw_pitch != _b.earlier_yaw_pitch) return "earlier_yaw_pitch";
         if (_a.earlier_tan_half_fov != _b.earlier_tan_half_fov) return "earlier_tan_half_fov";
         if (_a.has_earlier != _b.has_earlier) return "has_earlier";
         if (_a.last_step != _b.last_step) return "last_step";
@@ -210,7 +228,6 @@ namespace test
         const PanelTransitionState& p = _a.panel;
         const PanelTransitionState& q = _b.panel;
         if (!sameMatrix(p.target_pose, q.target_pose)) return "panel.target_pose";
-        if (p.target_fovy != q.target_fovy) return "panel.target_fovy";
         if (p.segment_duration != q.segment_duration) return "panel.segment_duration";
         if (p.active != q.active) return "panel.active";
         if (p.returning_to_character != q.returning_to_character) return "panel.returning_to_character";

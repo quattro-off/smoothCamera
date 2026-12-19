@@ -1,9 +1,8 @@
 #include "CameraPose.h"
-#include "mathCompat.h"
+#include "CameraAngles.h"
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 #include "Random.h"
 #include "Scene.h"
@@ -24,11 +23,6 @@ constexpr double    target_max_height = 3.0; // м над полом
 
 // Половина размера поверхности: в её пределах камере разрешено двигаться по горизонтали.
 const double        half_floor = Scene::floor_size * 0.5;
-
-double rad_to_deg(double _radians)
-{
-    return _radians * 180.0 / std::numbers::pi;
-}
 
 }
 
@@ -85,10 +79,10 @@ osg::Matrixd random_pose(std::mt19937& _rng, double _floor_height)
                                   float(_floor_height + target_max_height)) - y;
     const float dz = random_float(_rng, -float(target_half_size), float(target_half_size)) - z;
 
-    // Направление на точку: yaw - вправо от +X, pitch - вверх от горизонта.
-    // Крена нет: в свободной камере Roll всегда ноль (ТЗ, 1.1).
-    const float yaw = rad_to_deg(std::atan2(dz, dx));
-    const float pitch = rad_to_deg(std::atan2(dy, std::hypot(dx, dz)));
+    // Направление на точку: yaw - вправо от +X, pitch - вверх от горизонта. У камеры только два угла:
+    // поза собрана двухугловым конструктором, крена нет (ТЗ, 1.1, 5.7).
+    const float yaw = std::atan2(dz, dx);
+    const float pitch = std::atan2(dy, std::hypot(dx, dz));
 
-    return osg::matrixFromEuler(x, y, z, yaw, pitch, 0.0);
+    return cameraPoseFromYawPitch(osg::Vec3d(x, y, z), yaw, pitch);
 }

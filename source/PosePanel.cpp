@@ -1,11 +1,12 @@
 #include "PosePanel.h"
+#include "CameraAngles.h"
 #include "CameraPose.h"
-#include "mathCompat.h"
 
 
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <numbers>
 
 #include "raygui.h"
 
@@ -101,12 +102,14 @@ void draw_group(const Rectangle& _bounds, const char* _title)
 
 void PosePanel::set_pose(const osg::Matrixd& _pose)
 {
+    constexpr double deg_in_rad = 180.0 / std::numbers::pi;
+
+    // У камеры два угла: Yaw и Pitch читаются из строки «вперёд» позы (ТЗ, 5.7).
     const osg::Vec3d position = _pose.getTrans();
-    osg::Vec3d angles;
-    osg::eulerFromMatrix(_pose, angles.x, angles.y, angles.z);
+    const YawPitch look = yawPitchFromLook(_pose, 0.0);
 
     const std::array<float, field_count> values {float(position[0]), float(position[1]), float(position[2])
-                                                , float(angles[0]), float(angles[1])};
+                                                , float(look[yaw_index] * deg_in_rad), float(look[pitch_index] * deg_in_rad)};
 
     for (std::size_t i = 0; i < field_count; ++i)
     {
@@ -122,8 +125,11 @@ void PosePanel::set_pose(const osg::Matrixd& _pose)
 
 osg::Matrixd PosePanel::pose() const
 {
-    // Крена нет (ТЗ, 1.1): поза свободной камеры собирается с нулевым roll.
-    return osg::matrixFromEuler(fields[0].value, fields[1].value, fields[2].value, fields[3].value, fields[4].value, 0.0);
+    // Крена нет (ТЗ, 1.1, 5.7): поза свободной камеры собирается двухугловым конструктором из Yaw и Pitch.
+    constexpr double rad_in_deg = std::numbers::pi / 180.0;
+
+    return cameraPoseFromYawPitch(osg::Vec3d(fields[0].value, fields[1].value, fields[2].value)
+                                  , fields[3].value * rad_in_deg, fields[4].value * rad_in_deg);
 }
 
 PosePanel::Action PosePanel::draw()

@@ -55,6 +55,11 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     # Google Test: релиз v1.18.0 скачивается при первой конфигурации и
     # кёшируется в build/_deps; после чистой сборки сеть нужна один раз.
     include(FetchContent)
+    if(POLICY CMP0135)
+        # Времена файлов распакованного архива - момент распаковки (иначе CMake 3.24+
+        # предупреждает при каждой конфигурации).
+        cmake_policy(SET CMP0135 NEW)
+    endif()
     set(gtest_force_shared_crt ON CACHE INTERNAL "" FORCE)   # тот же рантайм, что у проекта (/MDd, /MD)
     set(BUILD_GMOCK OFF CACHE INTERNAL "" FORCE)
     set(INSTALL_GTEST OFF CACHE INTERNAL "" FORCE)
@@ -64,11 +69,12 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     FetchContent_MakeAvailable(googletest)
 
     # Критерии приёмки ТЗ на механизм перемещения камеры
-    # (docs/camera-transitions-tz-v1.3.md, разделы 9 и 14.1): без окна, по шагам времени.
+    # (docs/camera-transitions-tz-v1.5.md, разделы 9 и 14.1): без окна, по шагам времени.
     add_executable(SmoothCamera_tests
         tests/testMain.cpp
         tests/testScalarTransition.cpp
         tests/testPoseMath.cpp
+        tests/testCameraAngles.cpp
         tests/testCameraRig.cpp
         tests/testArcSide.cpp
         tests/testFreeCamera.cpp

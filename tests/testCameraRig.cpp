@@ -100,7 +100,7 @@ namespace
              [=](test::Stand& _stand)
                  {
                      _stand.settle(head, _step);
-                     _stand.rig().set_panel_target(kPanelTarget, 50.0);
+                     _stand.rig().set_panel_target(kPanelTarget);
                      for (int frame = 0; frame < 20; ++frame)
                          _stand.step(head, _step);
                  },
@@ -110,7 +110,7 @@ namespace
              [=](test::Stand& _stand)
                  {
                      _stand.settle(head, _step);
-                     _stand.rig().set_panel_target(kPanelTarget, 50.0);
+                     _stand.rig().set_panel_target(kPanelTarget);
                      test::runUntilStill(_stand, head, _step);
                      _stand.rig().follow(1.0, 0.0);
                      for (int frame = 0; frame < 10; ++frame)
@@ -606,26 +606,48 @@ TEST(Transition, ValuesStayWithinRange)
     }
 }
 
-// Первый вид: взгляд меняется каждый кадр, шаг времени от 1/144 до 0,1 с - ориентация камеры побитово
-// равна взгляду, положение - точке глаз.   // ТЗ, критерий 8
-TEST(FirstPerson, PoseIsTheLook)
+// Первый вид (ТЗ, 5.7, Ф-4, Ф-5): взгляд меняется каждый кадр, шаг времени от 1/144 до 0,1 с - направление вперёд
+// камеры совпадает со взглядом в пределах 10⁻¹², крена у камеры нет (крен позы взгляда отброшен), положение побитово
+// равно точке глаз. Ориентация побитово равна позе двухуглового конструктора cameraPoseFromYawPitch() из Yaw/Pitch
+// взгляда.   // ТЗ, критерий 8
+TEST(FirstPerson, ForwardIsTheLookAndThereIsNoRoll)
 {
     std::mt19937_64 rng(8);
+    double worst_forward = 0.0;
+    double worst_roll = 0.0;
+    double previous_yaw = 0.0;
 
     test::Stand stand;
     stand.settle(test::kHead, 1.0 / 60.0, 0.0, 0.0);
 
     for (int frame = 0; frame < 2000; ++frame)
     {
-        // Прицел включается и выключается - позу это не меняет.
+        // Прицел включается и выключается - позу это не меняет. Крен позы взгляда камеру тоже не меняет.
         const double aim = (frame / 40) % 2 == 0 ? 1.0 : 0.0;
         const osg::Matrixd look = test::makePose(pick(rng, -50.0, 50.0), pick(rng, 0.5, 5.0), pick(rng, -50.0, 50.0),
                                             pick(rng, -180.0, 180.0), pick(rng, -89.9, 89.9), pick(rng, -180.0, 180.0));
         const test::Step s = stand.step(look, pick(rng, 1.0 / 144.0, 0.1), 0.0, aim);
 
         ASSERT_TRUE(test::finiteOutput(s.output));
-        ASSERT_PRED_FORMAT2(test::PoseIs, s.output.pose, look);
+
+        // Углы так же непрерывны, как у рига: Yaw берётся относительно Yaw предыдущего кадра.
+        const YawPitch angles = test::yawPitchOf(look, previous_yaw);
+        previous_yaw = angles[yaw_index];
+
+        const osg::Vec3d forward_look(look(0, 0), look(0, 1), look(0, 2));
+        const osg::Vec3d forward_camera(s.output.pose(0, 0), s.output.pose(0, 1), s.output.pose(0, 2));
+
+        worst_forward = std::max(worst_forward, (forward_look - forward_camera).length());
+        worst_roll = std::max(worst_roll, std::abs(test::anglesOf(s.output.pose)[2]));
+
+        EXPECT_PRED_FORMAT2(test::PoseIs, s.output.pose,
+                            cameraPoseFromYawPitch(look.getTrans(), angles[yaw_index], angles[pitch_index])) << "frame " << frame;
     }
+
+    test::note(std::format("first person, 2000 random looks with roll: the camera forward misses the look by {:.2e}, roll {:.2e} deg",
+                           worst_forward, worst_roll));
+    EXPECT_LE(worst_forward, 1e-12);
+    EXPECT_LE(worst_roll, 1e-9);
 }
 
 // Переход от бедра к прицелу в первом виде меняет только FOV и чувствительность.   // ТЗ, критерий 8
@@ -633,6 +655,7 @@ TEST(FirstPerson, AimChangesOnlyFovAndSensitivity)
 {
     const double step = 1.0 / 60.0;
     const osg::Matrixd look = test::makePose(1.0, 1.6, -2.0, 70.0, 15.0, 0.0);
+    const osg::Matrixd camera = test::levelPose(look);        // ориентация камеры - по Yaw/Pitch взгляда
 
     test::Stand stand;
     stand.settle(look, step, 0.0, 0.0);
@@ -646,7 +669,7 @@ TEST(FirstPerson, AimChangesOnlyFovAndSensitivity)
     {
         const test::Step s = stand.step(look, step, 0.0, 1.0);
 
-        ASSERT_PRED_FORMAT2(test::PoseIs, s.output.pose, look);
+        ASSERT_PRED_FORMAT2(test::PoseIs, s.output.pose, camera);
         sight_fov = s.output.fovy;
     }
 
@@ -1091,10 +1114,66 @@ TEST(Snapshot, RestoredStateContinuesIdentically)
     }
 }
 
-// Снимок совместим с другой конфигурацией: после restore выходы побитово совпадают с непрерывным
-// прогоном, который меняет конфигурацию в тот же момент; значение вне нового диапазона останавливается
-// на ближайшей границе.   // ТЗ, критерий 22
-TEST(Snapshot, RestoredStateWorksWithAnotherConfig)
+// Снимок другой конфигурации не восстанавливается и ничего не меняет (ТЗ, критерий 22): отпечаток
+// конфигурации снимка не совпадает с отпечатком конфигурации рига. Тоже после set_config().
+TEST(Snapshot, OtherConfigIsRejected)
+{
+    const double step = 1.0 / 60.0;
+
+    CameraConfig other;
+    other.view_duration = 0.5;
+    other.aim_in_duration = 0.3;
+    other.arm_length = 4.0;
+    other.shoulder = osg::Vec3d(0.0, 0.4, 0.3);
+    other.fov_third = 50.0;
+    other.follow_position_halflife = 0.2;
+    other.collision_release_halflife = 0.05;
+    other.free_pitch_limit = 10.0;
+    ASSERT_TRUE(other.validate().has_value());
+
+    // Снимок посреди перехода рига с параметрами по умолчанию.
+    test::Stand default_rig;
+    default_rig.settle(test::kHead, step);
+    default_rig.step(test::kHead, step, 0.0, 0.0);
+    for (int frame = 0; frame < 5; ++frame)
+        default_rig.step(test::kHead, step, 0.0, 0.0);
+    const CameraState snapshot = default_rig.rig().save();
+
+    // Риг, созданный с другой конфигурацией.
+    test::Stand other_rig(other);
+    other_rig.settle(test::kHead, step, 0.5, 0.0);
+    const CameraState before = other_rig.rig().save();
+    ASSERT_NE(snapshot.config_fingerprint, before.config_fingerprint);
+
+    const std::expected<void, RestoreError> rejected = other_rig.rig().restore(snapshot);
+    ASSERT_FALSE(rejected.has_value());
+    EXPECT_EQ(rejected.error(), RestoreError::config);
+    EXPECT_PRED_FORMAT2(test::StateIs, other_rig.rig().save(), before);
+
+    // Риг с параметрами по умолчанию после изменения конфигурации: прежние снимки больше не подходят.
+    test::Stand switched;
+    switched.settle(test::kHead, step);
+    const CameraState old = switched.rig().save();
+    ASSERT_TRUE(switched.rig().set_config(other).has_value());
+    EXPECT_NE(switched.rig().save().config_fingerprint, old.config_fingerprint);
+
+    const std::expected<void, RestoreError> stale = switched.rig().restore(old);
+    ASSERT_FALSE(stale.has_value());
+    EXPECT_EQ(stale.error(), RestoreError::config);
+
+    // Та же конфигурация, записанная с -0.0 вместо 0.0, даёт тот же отпечаток: снимок восстанавливается.
+    CameraConfig same = other;
+    same.shoulder[0] = -0.0;                          // численно то же, что 0.0
+    ASSERT_TRUE(same.validate().has_value());
+    ASSERT_TRUE(switched.rig().set_config(same).has_value());
+    EXPECT_EQ(switched.rig().save().config_fingerprint, other_rig.rig().save().config_fingerprint);
+    EXPECT_TRUE(switched.rig().restore(other_rig.rig().save()).has_value());
+}
+
+// Снимок, восстановленный с той же конфигурацией, следует изменению конфигурации: после set_config()
+// выходы побитово совпадают с непрерывным прогоном, который меняет конфигурацию в тот же момент;
+// значение вне нового диапазона останавливается на ближайшей границе.   // ТЗ, критерий 22, 23
+TEST(Snapshot, RestoredStateFollowsConfigChange)
 {
     const double step = 1.0 / 60.0;
     const auto wall = std::make_shared<test::Wall>();
@@ -1161,6 +1240,61 @@ TEST(Snapshot, OtherVersionIsRejected)
     EXPECT_PRED_FORMAT2(test::StateIs, stand.rig().save(), before);
 }
 
+// Снимок состояния (ТЗ, 7): текущая версия - 4. Новые параметры - поле зрения свободной камеры и три допуска
+// остатка пути - входят в отпечаток конфигурации: снимок, сделанный до их изменения, не восстанавливается.   // ТЗ, критерий 22
+TEST(Snapshot, VersionIsFourAndNewParametersBelongToFingerprint)
+{
+    const double step = 1.0 / 60.0;
+
+    EXPECT_EQ(CameraState::current_version, 4u);
+    EXPECT_EQ(test::makeRig().save().version, 4u);
+
+    test::Stand stand;
+    stand.settle(test::kHead, step);
+    const CameraState snapshot = stand.rig().save();
+
+    const auto changes = [](const CameraConfig& _config)
+        {
+            const std::uint64_t base = CameraRig::create(_config)->save().config_fingerprint;
+
+            struct Change
+            {
+                const char*                 name;
+                std::function<void(CameraConfig&)>   apply;
+            };
+
+            const Change items[] = {
+                {"free_camera_fov", [](CameraConfig& _c) { _c.free_camera_fov = 65.0; }},
+                {"panel_position_tolerance", [](CameraConfig& _c) { _c.panel_position_tolerance = 2e-6; }},
+                {"panel_angle_tolerance", [](CameraConfig& _c) { _c.panel_angle_tolerance = 2e-8; }},
+                {"panel_fov_tolerance", [](CameraConfig& _c) { _c.panel_fov_tolerance = 2e-10; }},
+            };
+
+            for (const Change& item : items)
+            {
+                CameraConfig changed = _config;
+                item.apply(changed);
+                ASSERT_TRUE(changed.validate().has_value()) << item.name;
+
+                const std::expected<CameraRig, ConfigError> other = CameraRig::create(changed);
+                ASSERT_TRUE(other.has_value()) << item.name;
+                EXPECT_NE(other->save().config_fingerprint, base) << item.name;
+            }
+        };
+
+    const CameraConfig defaults;
+    changes(defaults);
+
+    // Риг с другим полем зрения свободной камеры не принимает прежний снимок.
+    CameraConfig other;
+    other.free_camera_fov = 65.0;
+    ASSERT_TRUE(stand.rig().set_config(other).has_value());
+
+    const std::expected<void, RestoreError> rejected = stand.rig().restore(snapshot);
+    ASSERT_FALSE(rejected.has_value());
+    EXPECT_EQ(rejected.error(), RestoreError::config);
+}
+
 // Телепорт посреди каждого типа перехода: новая точка глаз, скорость пружины нулевая, все отрезки
 // завершены, панель отменена, цели view и aim сохранены, hide_body пересчитан; следующий вывод
 // соответствует новой позе без остаточного движения.   // ТЗ, критерий 21
@@ -1194,7 +1328,7 @@ TEST(Teleport, ResetsMotionAndKeepsGoals)
         stand.settle(test::kHead, step);
 
         if (scenario.panel)
-            stand.rig().set_panel_target(test::makePose(5.0, 4.0, 5.0, 40.0, -30.0, 10.0), 50.0);
+            stand.rig().set_panel_target(test::makePose(5.0, 4.0, 5.0, 40.0, -30.0, 10.0));
         else
             stand.step(test::kHead, step, scenario.view, scenario.aim);     // цель принята
 
@@ -1277,16 +1411,17 @@ TEST(Config, GeometryAppliesFromNextUpdate)
     long_arm.arm_length = 5.0;
     ASSERT_TRUE(stand.rig().set_config(long_arm).has_value());
 
-    // Камера - в точке глаз плюс плечо в осях взгляда и минус вперёд, умноженный на новые 5 м выноса.
-    const osg::Vec3d forward(test::kHead(0, 0), test::kHead(0, 1), test::kHead(0, 2));
-    const osg::Vec3d up(test::kHead(1, 0), test::kHead(1, 1), test::kHead(1, 2));
-    const osg::Vec3d right(test::kHead(2, 0), test::kHead(2, 1), test::kHead(2, 2));
-    osg::Matrixd expected = test::kHead;
-    expected.setTrans(eyes + up * long_arm.shoulder[1] + right * long_arm.shoulder[2] - forward * long_arm.arm_length);
+    // Камера - в точке глаз плюс плечо в осях взгляда и минус вперёд, умноженный на новые 5 м выноса. Оси -
+    // двухугловая система взгляда (ТЗ, 5.3, без крена), ориентация - двухугловый конструктор.
+    const YawPitch look = test::yawPitchOf(test::kHead);
+    const LookFrame frame = lookFrameFromYawPitch(look[yaw_index], look[pitch_index]);
+    osg::Matrixd expected = cameraPoseFromYawPitch(eyes, look[yaw_index], look[pitch_index]);
+    expected.setTrans(eyes + frame.up * long_arm.shoulder[1] + frame.right * long_arm.shoulder[2]
+                      - frame.forward * long_arm.arm_length);
     EXPECT_GT(before, 0.0);
 
     const test::Step s = stand.step(test::kHead, step);
-    EXPECT_PRED_FORMAT2(test::PoseIs, s.output.pose, expected);
+    EXPECT_LE(test::matrixDifference(s.output.pose, expected), 1e-12);
 }
 
 // Невалидная конфигурация отвергается атомарно: возвращается поле с ошибкой, конфигурация остаётся
@@ -1345,8 +1480,12 @@ TEST(Config, ValidationNamesTheField)
         {"fov_third", [](CameraConfig& _c) { _c.fov_third = 180.0; }},
         {"weapon_fov", [](CameraConfig& _c) { _c.weapon_fov = 0.0; }},
         {"panel_min_duration", [](CameraConfig& _c) { _c.panel_min_duration = 5.0; }},
+        {"free_camera_fov", [](CameraConfig& _c) { _c.free_camera_fov = 180.0; }},
+        {"free_camera_fov", [](CameraConfig& _c) { _c.free_camera_fov = 0.0; }},
+        {"panel_position_tolerance", [](CameraConfig& _c) { _c.panel_position_tolerance = 0.0; }},
+        {"panel_angle_tolerance", [](CameraConfig& _c) { _c.panel_angle_tolerance = -1e-8; }},
+        {"panel_fov_tolerance", [nan](CameraConfig& _c) { _c.panel_fov_tolerance = nan; }},
         {"hide_body_off_distance", [](CameraConfig& _c) { _c.hide_body_off_distance = 0.1; }},
-        {"view_arc", [](CameraConfig& _c) { _c.view_arc = osg::Vec3d(); }},
         {"shoulder", [nan](CameraConfig& _c) { _c.shoulder[1] = nan; }},
     };
 
@@ -1676,14 +1815,14 @@ TEST(Moving, FlagFollowsActiveSegmentsOnly)
     EXPECT_LE(moving, 19);
     EXPECT_FALSE(turning.step(test::kHead, step, 0.0, 0.0).output.moving);
 
-    // В режиме панели флаг ведут только семь каналов панели: после поездки переход view, ещё идущий
-    // на фоне панели, флаг не включает.
+    // Во время поездки позы флаг ведут только шесть её каналов: после поездки переход view, ещё идущий
+    // на фоне поездки, флаг не включает.
     test::Stand panel;
     panel.settle(test::kHead, step, 0.0, 0.0);                // первый вид: до свободной камеры два отрезка
 
     osg::Matrixd nearby = panel.rig().state().pose;          // поездка на 0,5 м - 0,3 с
     nearby.setTrans(nearby.getTrans() + osg::Vec3d(0.5, 0.0, 0.0));
-    panel.rig().set_panel_target(nearby, 45.0);
+    panel.rig().set_panel_target(nearby);
 
     const int ride = test::runUntilStill(panel, test::kHead, step, 2.0, 0.0);
     EXPECT_GE(ride, 17);

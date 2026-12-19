@@ -1,5 +1,6 @@
-// Режим панели (ТЗ, 5.10): переход позы по семи каналам, скорости, выход к персонажу - неподвижному
-// и движущемуся. Критерии 7, 13 и торможение каналов панели (20).
+// Поездка позы (ТЗ, 5.10): шесть каналов - x, y, z, yaw, pitch и tan(fov/2), - скорости, выход к персонажу -
+// неподвижному и движущемуся. Ориентация двухугловая, крена нет (ТЗ, 5.7). Критерии 7, 13, торможение каналов (20)
+// и три допуска остатка пути.
 
 #include "testUtils.h"
 
@@ -15,17 +16,22 @@ namespace
         return std::uniform_real_distribution<double>(_from, _to)(_rng);
     }
 
-    // Каналы перехода позы: x, y, z, yaw, pitch, roll, tan(fov/2).
+    // Каналы поездки позы: x, y, z, yaw, pitch, tan(fov/2).
     constexpr std::size_t     kChannels = PanelTransitionState::channel_count;
+    static_assert(kChannels == 6, "TZ 5.10: six pose ride channels, no roll");
 
-    // Поза панели, до которой камера едет из третьего вида заметное время.
+    // Поза из GUI, до которой камера едет из третьего вида заметное время. Крен поза несёт, камера его отбрасывает.
     const osg::Matrixd kPanelPose = test::makePose(4.0, 3.0, -2.0, 120.0, 20.0, -15.0);
+
+    // Фиксированное поле зрения поездки позы (ТЗ, 5.10): free_camera_fov.
+    const double kFov = CameraConfig{}.free_camera_fov;
 }
 
-// Ориентация (ТЗ, 5.7): для 1000 случайных пар поз (yaw и roll ±180°, pitch ±89°) в переходе позы каждый
-// угол в середине пути лежит между начальным и конечным значениями; если крен на концах нулевой, он нулевой
-// и в середине; в конце ориентация побитово равна целевой.   // ТЗ, критерий 7
-TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
+// Ориентация (ТЗ, 5.7): для 1000 случайных пар поз (yaw ±180°, pitch ±89°) в поездке позы каждый угол в середине
+// пути лежит между начальным и конечным значениями, Yaw идёт по кратчайшей стороне; ориентация построена
+// двухугловым конструктором cameraPoseFromYawPitch() - крена нет ни в середине, ни в конце, крен исходных поз
+// отброшен; в конце ориентация побитово равна целевой - проекции заданной позы на модель без крена.   // ТЗ, критерий 7
+TEST(Panel, AnglesStayBetweenEndsAndNoRoll)
 {
     std::mt19937_64 rng(7);
     const double step = 1.0 / 60.0;
@@ -34,12 +40,12 @@ TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
     {
         SCOPED_TRACE(sample);
 
-        const bool level = sample % 2 == 0;                  // крен на концах нулевой
+        const bool rolled = sample % 2 == 0;                  // крен исходных поз - до 30°
 
         const auto pose = [&](const osg::Vec3d& _position)
             {
                 return test::makePose(_position[0], _position[1], _position[2], pick(rng, -180.0, 180.0),
-                                      pick(rng, -89.0, 89.0), level ? 0.0 : pick(rng, -180.0, 180.0));
+                                      pick(rng, -89.0, 89.0), rolled ? pick(rng, -30.0, 30.0) : 0.0);
             };
 
         // Путь не короче 12 м задаёт поездке наибольшую длительность 3 с: середина - ровно 90 кадров.
@@ -52,11 +58,12 @@ TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
         const osg::Matrixd second_pose = pose(second_position);
 
         test::Stand stand;
-        stand.rig().set_panel_target(first_pose, 45.0);
+        stand.rig().set_panel_target(first_pose);
         test::runUntilStill(stand, test::kHead, step);
-        ASSERT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, first_pose);
+        ASSERT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, test::levelPose(first_pose));
+        EXPECT_EQ(stand.rig().state().fovy, kFov);
 
-        stand.rig().set_panel_target(second_pose, 45.0);
+        stand.rig().set_panel_target(second_pose);              // Yaw цели - кратчайшей стороной от текущего значения канала
         const CameraState start = stand.rig().save();
         ASSERT_DOUBLE_EQ(start.panel.segment_duration, 3.0);
 
@@ -64,7 +71,7 @@ TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
             stand.step(test::kHead, step);
 
         const CameraState middle = stand.rig().save();
-        for (std::size_t i = test::channel_yaw; i <= test::channel_roll; ++i)
+        for (const std::size_t i : {std::size_t(test::channel_yaw), std::size_t(test::channel_pitch)})
         {
             const ScalarTransitionState& channel = middle.panel.channels[i];
             const double low = std::min(start.panel.channels[i].value, channel.target);
@@ -74,24 +81,39 @@ TEST(Panel, AnglesStayBetweenEndsAndRollIsPreserved)
             EXPECT_LE(channel.value, high + 1e-12) << "channel " << i;
         }
 
-        // Крен цели получен разложением позы и отличается от нуля на округление.
-        if (level)
-            EXPECT_NEAR(middle.panel.channels[test::channel_roll].value, 0.0, 1e-9);
+        // Yaw идёт по кратчайшей стороне: весь его путь не больше половины оборота.
+        EXPECT_LE(std::abs(middle.panel.channels[test::channel_yaw].target - start.panel.channels[test::channel_yaw].value),
+                  test::kPi + 1e-9);
+
+        // Крена нет ни в середине пути, ни в конце: ориентация выхода побитово совпадает с позой, собранной
+        // двухугловым конструктором из значений каналов; трёхугловое разложение выхода даёт крен ноль с точностью
+        // округления.
+        EXPECT_NEAR(test::anglesOf(middle.last_pose)[2], 0.0, 1e-9);
+
+        const ScalarTransitionState* const channel = middle.panel.channels.data();
+        const osg::Matrixd middle_pose = cameraPoseFromYawPitch(osg::Vec3d(channel[test::channel_x].value, channel[test::channel_y].value,
+                                                                          channel[test::channel_z].value),
+                                                                channel[test::channel_yaw].value, channel[test::channel_pitch].value);
+        ASSERT_PRED_FORMAT2(test::PoseIs, middle.last_pose, middle_pose);
 
         test::runUntilStill(stand, test::kHead, step);
-        ASSERT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, second_pose);
-        EXPECT_EQ(stand.rig().state().fovy, 45.0);
+
+        const osg::Matrixd second_level = test::levelPose(second_pose, start.panel.channels[test::channel_yaw].value);
+        ASSERT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, second_level);
+        EXPECT_NEAR(test::anglesOf(stand.rig().state().pose)[2], 0.0, 1e-9);
+        EXPECT_EQ(stand.rig().state().fovy, kFov);
     }
 }
 
-// Поездка в позу заканчивается не позже τ плюс один кадр; поза и FOV побитово равны заданным.   // ТЗ, критерий 13
+// Поездка в позу заканчивается не позже τ плюс один кадр; поза побитово равна целевой - без крена заданной, -
+// FOV равен free_camera_fov.   // ТЗ, критерий 13
 TEST(Panel, RideEndsExactlyAtTarget)
 {
     const double step = 1.0 / 60.0;
 
     test::Stand stand;
     stand.settle(test::kHead, step);
-    stand.rig().set_panel_target(kPanelPose, 50.0);
+    stand.rig().set_panel_target(kPanelPose);
 
     const double tau = stand.rig().save().panel.segment_duration;
     const int frames = test::runUntilStill(stand, test::kHead, step);
@@ -100,13 +122,13 @@ TEST(Panel, RideEndsExactlyAtTarget)
     EXPECT_GE(double(frames) * step, tau - step - 1e-9);
 
     const CameraOutput output = stand.rig().state();
-    ASSERT_PRED_FORMAT2(test::PoseIs, output.pose, kPanelPose);
-    EXPECT_EQ(output.fovy, 50.0);
-    EXPECT_TRUE(stand.rig().save().panel.active);            // режим панели держится до follow()
+    ASSERT_PRED_FORMAT2(test::PoseIs, output.pose, test::levelPose(kPanelPose));
+    EXPECT_EQ(output.fovy, kFov);
+    EXPECT_TRUE(stand.rig().save().panel.active);              // поездка держится до follow()
 }
 
-// Вход в режим панели из состояний персонажа: отрезки выходят из последней фактической позы, их скорости -
-// разности поз за последний кадр; после teleport() скорости нулевые.   // ТЗ, 5.10
+// Вход в поездку из состояний персонажа: отрезки выходят из последней фактической позы, их скорости -
+// разности поз за последний кадр; после teleport() скорости нулевые. Угловых каналов два: Yaw и Pitch.   // ТЗ, 5.10
 TEST(Panel, EntryCarriesCameraVelocity)
 {
     const double step = 1.0 / 60.0;
@@ -121,16 +143,17 @@ TEST(Panel, EntryCarriesCameraVelocity)
         stand.step(walking_head(frame), step);               // персонаж идёт, камера следует с запаздыванием
 
     const CameraState moving = stand.rig().save();
-    stand.rig().set_panel_target(kPanelPose, 50.0);
+    stand.rig().set_panel_target(kPanelPose);
     const CameraState entered = stand.rig().save();
 
     const osg::Vec3d velocity = (moving.last_pose.getTrans() - moving.earlier_pose.getTrans()) / step;
     for (int axis = 0; axis < 3; ++axis)
-    {
         EXPECT_EQ(entered.panel.channels[axis].start_velocity, velocity[axis]);
-        EXPECT_EQ(entered.panel.channels[test::channel_yaw + axis].start_velocity,
-                  (moving.last_angles[axis] - moving.earlier_angles[axis]) / step);
-    }
+
+    // Взгляд персонажа не меняется: угловые каналы стартуют с нулевой скоростью.
+    for (const std::size_t i : {std::size_t(test::channel_yaw), std::size_t(test::channel_pitch)})
+        EXPECT_EQ(entered.panel.channels[i].start_velocity,
+                  (moving.last_yaw_pitch[i - test::channel_yaw] - moving.earlier_yaw_pitch[i - test::channel_yaw]) / step);
 
     EXPECT_EQ(entered.panel.channels[test::channel_tan].start_velocity,
               (moving.last_tan_half_fov - moving.earlier_tan_half_fov) / step);
@@ -138,9 +161,10 @@ TEST(Panel, EntryCarriesCameraVelocity)
     // После телепорта скорости нулевые.
     stand.watch(false);
     stand.rig().teleport(walking_head(30));
-    stand.rig().set_panel_target(kPanelPose, 50.0);
+    stand.rig().set_panel_target(kPanelPose);
     const CameraState after_teleport = stand.rig().save();
 
+    ASSERT_EQ(after_teleport.panel.channels.size(), kChannels);
     for (const ScalarTransitionState& channel : after_teleport.panel.channels)
         EXPECT_EQ(channel.start_velocity, 0.0);
 }
@@ -152,21 +176,21 @@ TEST(Panel, NewTargetMidRideKeepsVelocities)
     const double step = 1.0 / 60.0;
     const osg::Matrixd first = test::makePose(0.0, 2.0, 0.0, 0.0, 0.0, 0.0);
     const osg::Matrixd second = test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0);
-    const osg::Matrixd third = test::makePose(14.0, 3.0, -13.0, -60.0, -20.0, 30.0);
+    const osg::Matrixd third = test::makePose(14.0, 3.0, -13.0, -60.0, -20.0, 30.0);     // крен цели отбрасывается
 
     test::Stand stand;
     stand.settle(test::kHead, step);
-    stand.rig().set_panel_target(first, 50.0);
+    stand.rig().set_panel_target(first);
     test::runUntilStill(stand, test::kHead, step);
 
-    stand.rig().set_panel_target(second, 50.0);              // 14 м: τ = 3 с
+    stand.rig().set_panel_target(second);                      // 14 м: τ = 3 с
     const CameraState ride = stand.rig().save();
     const double ride_tau = ride.panel.segment_duration;
     for (int frame = 0; frame < 45; ++frame)
         stand.step(test::kHead, step);
 
     const CameraState before = stand.rig().save();
-    stand.rig().set_panel_target(third, 50.0);
+    stand.rig().set_panel_target(third);
     const CameraState after = stand.rig().save();
 
     double worst_speed = 0.0;
@@ -192,20 +216,21 @@ TEST(Panel, NewTargetMidRideKeepsVelocities)
                                     std::abs(now.target - now.value) / after.panel.segment_duration});
     }
 
-    test::note(std::format("panel: new target mid-ride, channel speed at most {:.3f}, largest average segment speed {:.3f} (limit 2.25x)",
+    test::note(std::format("pose ride: new target mid-ride, channel speed at most {:.3f}, largest average segment speed {:.3f} (limit 2.25x)",
                            worst_speed, largest_average));
     EXPECT_LE(worst_speed, 2.25 * largest_average + 1e-9);
+    EXPECT_PRED_FORMAT2(test::PoseIs, after.panel.target_pose, test::levelPose(third, before.panel.channels[test::channel_yaw].value));
 }
 
 // Выход к персонажу: поездка заканчивается не позже τ плюс один кадр, в конце поза побитово равна позе
-// из 5.3 и 5.6 - выходу рига в третьем виде.   // ТЗ, критерий 13
+// из 5.3 и 5.6 - выходу рига в третьем виде, FOV - значению связанного режима.   // ТЗ, критерий 13
 TEST(Panel, ReturnEndsAtCharacterPose)
 {
     const double step = 1.0 / 60.0;
 
     test::Stand stand;
     stand.settle(test::kHead, step);
-    stand.rig().set_panel_target(kPanelPose, 50.0);
+    stand.rig().set_panel_target(kPanelPose);
     test::runUntilStill(stand, test::kHead, step);
 
     stand.rig().follow(1.0, 0.0);
@@ -252,7 +277,7 @@ TEST(Panel, ReturnToMovingCharacter)
     {
         SCOPED_TRACE(motion.name);
 
-        // Эталон - решатель состояний персонажа с теми же входами; оба рига одинаковы до входа в панель.
+        // Эталон - решатель состояний персонажа с теми же входами; оба рига одинаковы до входа в поездку.
         test::Stand solver;
         solver.settle(start, step);
         const CameraState rest = solver.rig().save();
@@ -260,8 +285,8 @@ TEST(Panel, ReturnToMovingCharacter)
         test::Stand panel;
         panel.restore(rest);
 
-        // 60 кадров камера в панели, персонаж неподвижен.
-        panel.rig().set_panel_target(kPanelPose, 50.0);
+        // 60 кадров камера в поездке, персонаж неподвижен.
+        panel.rig().set_panel_target(kPanelPose);
         for (int frame = 0; frame < 60; ++frame)
         {
             panel.step(start, step);
@@ -302,14 +327,14 @@ TEST(Panel, ReturnToMovingCharacter)
         // Поездка закончилась в кадре frames: к этому моменту прошло frames + 1 шагов.
         const double elapsed = double(frames + 1) * step;
 
-        test::note(std::format("panel return to a character {} ahead: {:.4f} s, tau {:.4f} s", motion.name, elapsed, tau));
+        test::note(std::format("pose ride back to a character {} ahead: {:.4f} s, tau {:.4f} s", motion.name, elapsed, tau));
         EXPECT_TRUE(ended);
         EXPECT_LE(elapsed, tau + step + 1e-9);
         EXPECT_GE(elapsed, tau - step - 1e-9);
     }
 }
 
-// Каналы панели при совпадении новой цели с текущим значением посреди поездки (ТЗ, 5.4.1): каналы
+// Каналы поездки при совпадении новой цели с текущим значением посреди поездки (ТЗ, 5.4.1): каналы
 // с ненулевой скоростью плавно тормозят за panel_stop_duration - той же формулой, без скачка скорости;
 // вылет не больше 4/27·v0·tau. При нулевой скорости поездка завершается сразу.   // ТЗ, критерий 20
 TEST(Panel, ZeroRemainingPathBrakes)
@@ -322,13 +347,13 @@ TEST(Panel, ZeroRemainingPathBrakes)
 
     test::Stand stand(config);
     stand.settle(test::kHead, step);
-    stand.rig().set_panel_target(test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0), 45.0);
+    stand.rig().set_panel_target(test::makePose(14.0, 3.0, 0.0, 90.0, 10.0, 0.0));
     for (int frame = 0; frame < 45; ++frame)
         stand.step(test::kHead, step);                       // 0,75 с поездки
 
     // Новая цель - поза, в которой камера стоит сейчас.
     const CameraOutput current = stand.rig().state();
-    stand.rig().set_panel_target(current.pose, current.fovy);
+    stand.rig().set_panel_target(current.pose);
     const CameraState after = stand.rig().save();
 
     double worst_ratio = 0.0;
@@ -364,9 +389,8 @@ TEST(Panel, ZeroRemainingPathBrakes)
                 EXPECT_NEAR(channel.value, channel.start_value + channel.duration * channel.start_velocity * (share * left * left), 1e-12);
                 EXPECT_LE(std::abs(channel.value - channel.start_value),
                           4.0 / 27.0 * std::abs(channel.start_velocity) * channel.duration + 1e-12);
-                // Каналы с неотличимой от нуля скоростью (крен) в отношении не участвуют.
-                if (std::abs(channel.start_velocity) > 1e-9)
-                    worst_ratio = std::max(worst_ratio, std::abs(channel.velocity) / std::abs(channel.start_velocity));
+
+                worst_ratio = std::max(worst_ratio, std::abs(channel.velocity) / std::abs(channel.start_velocity));
             }
         }
 
@@ -385,7 +409,93 @@ TEST(Panel, ZeroRemainingPathBrakes)
 
     // Та же цель при нулевой скорости: каналы завершены немедленно, камера стоит на месте.
     const CameraOutput resting = stand.rig().state();
-    stand.rig().set_panel_target(resting.pose, resting.fovy);
+    stand.rig().set_panel_target(resting.pose);
     EXPECT_FALSE(stand.step(test::kHead, step).output.moving);
     EXPECT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, resting.pose);
+}
+
+// Три допуска остатка пути (ТЗ, 5.10, 8): остаток в пределах допуска своего типа считается нулевым - поездки
+// нет; остаток чуть больше допуска - поездка есть. Положение - 1e-6 м, углы - 1e-8 рад. Целевая поза рига -
+// через извлечение углов из строки «вперёд», поэтому ожидаемые позы построены тем же извлечением.
+TEST(Panel, RemainingPathWithinToleranceIsZero)
+{
+    const CameraConfig config;
+    const double step = 1.0 / 60.0;
+    const double position_tolerance = config.panel_position_tolerance;
+    const double angle_tolerance = config.panel_angle_tolerance;
+
+    // Камера стоит в этой позе; previous - Yaw канала, от которого новая цель берётся кратчайшей стороной.
+    const osg::Vec3d position(3.0, 2.5, -1.0);
+    const YawPitch look{0.7, -0.2};
+    const osg::Matrixd rest = cameraPoseFromYawPitch(position, look[yaw_index], look[pitch_index]);
+    const double previous = test::yawPitchOf(rest)[yaw_index];
+
+    // Стенд, чья поездка в _pose уже закончилась.
+    const auto arrived = [&step](test::Stand& _stand, const osg::Matrixd& _pose)
+        {
+            _stand.rig().set_panel_target(_pose);
+            test::runUntilStill(_stand, test::kHead, step);
+            ASSERT_PRED_FORMAT2(test::PoseIs, _stand.rig().state().pose, test::levelPose(_pose));
+        };
+
+    // Смещение положения в пределах допуска: поездки нет, камера сразу в целевой позе.
+    {
+        const osg::Matrixd moved = cameraPoseFromYawPitch(position + osg::Vec3d(0.5 * position_tolerance, 0.0, 0.0),
+                                                          look[yaw_index], look[pitch_index]);
+
+        test::Stand stand;
+        arrived(stand, rest);
+        stand.rig().set_panel_target(moved);
+
+        const CameraOutput output = stand.step(test::kHead, step).output;
+        EXPECT_FALSE(output.moving);
+        EXPECT_PRED_FORMAT2(test::PoseIs, output.pose, test::levelPose(moved, previous));
+        EXPECT_LE((output.pose.getTrans() - position).length(), position_tolerance);
+    }
+
+    // Смещение положения за пределы допуска: поездка есть и приходит точно в цель.
+    {
+        const osg::Matrixd moved = cameraPoseFromYawPitch(position + osg::Vec3d(2.0 * position_tolerance, 0.0, 0.0),
+                                                          look[yaw_index], look[pitch_index]);
+
+        test::Stand stand;
+        arrived(stand, rest);
+        stand.rig().set_panel_target(moved);
+        EXPECT_TRUE(stand.step(test::kHead, step).output.moving);
+
+        test::runUntilStill(stand, test::kHead, step);
+        EXPECT_PRED_FORMAT2(test::PoseIs, stand.rig().state().pose, test::levelPose(moved, previous));
+    }
+
+    // Поворот в пределах допуска угла: поездки нет; за пределами - есть.
+    for (const std::size_t channel : {std::size_t(yaw_index), std::size_t(pitch_index)})
+    {
+        SCOPED_TRACE(channel == yaw_index ? "yaw" : "pitch");
+
+        const auto turned = [&](double _angle)
+            {
+                YawPitch angles = look;
+                angles[channel] += _angle;
+                return cameraPoseFromYawPitch(position, angles[yaw_index], angles[pitch_index]);
+            };
+
+        const osg::Matrixd within = turned(0.5 * angle_tolerance);
+        test::Stand inside;
+        arrived(inside, rest);
+        inside.rig().set_panel_target(within);
+        EXPECT_FALSE(inside.step(test::kHead, step).output.moving);
+        EXPECT_PRED_FORMAT2(test::PoseIs, inside.rig().state().pose, test::levelPose(within, previous));
+
+        const osg::Matrixd beyond = turned(2.0 * angle_tolerance);
+        test::Stand outside;
+        arrived(outside, rest);
+        outside.rig().set_panel_target(beyond);
+        EXPECT_TRUE(outside.step(test::kHead, step).output.moving);
+
+        test::runUntilStill(outside, test::kHead, step);
+        EXPECT_PRED_FORMAT2(test::PoseIs, outside.rig().state().pose, test::levelPose(beyond, previous));
+    }
+
+    // Допуск канала tan(fov/2) положителен; сам канал проверяется в свободной камере (FreeCameraMode).
+    EXPECT_GT(config.panel_fov_tolerance, 0.0);
 }

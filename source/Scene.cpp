@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <numbers>
 #include <random>
+#include <stdexcept>
 
 #include "Collision.h"
 #include "FloorHeight.h"
@@ -82,21 +83,24 @@ std::vector<Box> generate_boxes(std::uint32_t _seed, float _floor_height)
 
 // Случайная высота пола генерируется один раз при создании сцены (ТЗ, 1.2).
 Scene::Scene(std::uint32_t _seed)
-    : Scene(_seed, random_floor_height(_seed))
+    : Scene(_seed, SceneConfig{random_floor_height(_seed)})
 {
 }
 
-// Сцена с фиксированной высотой пола: для тестов и воспроизводимых сцен (ТЗ, 1.2).
-Scene::Scene(std::uint32_t _seed, float _floor_height)
-    : boxes(generate_boxes(_seed, _floor_height))
-    , floor_height_(_floor_height)
+// Сцена с заданной конфигурацией: для тестов и воспроизводимых сцен (ТЗ, 1.2).
+Scene::Scene(std::uint32_t _seed, const SceneConfig& _config)
+    : boxes(generate_boxes(_seed, _config.floor_height))
+    , config_(_config)
 {
+    if (!config_.validate())
+        throw std::invalid_argument("Scene: floor_height must be finite and within [-10.0, 10.0]");
+
     box = LoadModelFromMesh(GenMeshCube(1.f, 1.f, 1.f));
 }
 
 float Scene::floor_height() const
 {
-    return floor_height_;
+    return config_.floor_height;
 }
 
 Scene::~Scene()
@@ -107,10 +111,10 @@ Scene::~Scene()
 
 void Scene::draw() const
 {
-    DrawPlane({0.f, floor_height_, 0.f}, {floor_size, floor_size}, floor_color);
+    DrawPlane({0.f, config_.floor_height, 0.f}, {floor_size, floor_size}, floor_color);
 
     const float half = floor_size * 0.5f;
-    const float grid = floor_height_ + grid_y;    // сетка приподнята над полом (z-fighting)
+    const float grid = config_.floor_height + grid_y;    // сетка приподнята над полом (z-fighting)
     const int lines = static_cast<int>(floor_size / grid_step) + 1;
     for (int i = 0; i < lines; ++i)
     {
@@ -133,7 +137,7 @@ void Scene::draw() const
 
 double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radius) const
 {
-    double contact = floor_contact(_from, _to, _radius, floor_size, floor_height_);
+    double contact = floor_contact(_from, _to, _radius, floor_size, config_.floor_height);
 
     // Габаритный ящик отрезка с запасом на сферу: бокс вне его проверять не нужно.
     const osg::Vec3d low(std::min(_from[0], _to[0]) - _radius, std::min(_from[1], _to[1]) - _radius,
@@ -153,7 +157,7 @@ double Scene::cast(const osg::Vec3d& _from, const osg::Vec3d& _to, double _radiu
         // Бокс приближается цилиндром от пола до вершины: цилиндр вписан в бокс,
         // углы бокса за цилиндром не покрыты.
         const osg::Vec3d axis(item.position.x, item.position.y, item.position.z);
-        contact = std::min(contact, obstacles_contact(_from, _to, axis, item.radius, item.height, _radius, floor_height_));
+        contact = std::min(contact, obstacles_contact(_from, _to, axis, item.radius, item.height, _radius, config_.floor_height));
     }
 
     return contact;
