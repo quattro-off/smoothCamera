@@ -1,10 +1,9 @@
-#include "WeaponModel.h"
+#include "WeaponModelDraw.h"
 
 #include "raylib.h"
 #include "rlgl.h"
 
 #include "CameraPose.h"
-#include "Character.h"
 #include "ModelColors.h"
 #include "PartDraw.h"
 
@@ -24,14 +23,10 @@ constexpr float       weapon_far = 10.0f;        // м
 // плоскостью в 5 см, так что перекрыть оружие может только геометрия вплотную к ней.
 constexpr float       depth_share = 0.01f;
 
-// Правая рука 4x12x4 в осях руки (WeaponModel::arm_frame): кисть - верхний конец руки, локоть - нижний.
-const osg::Vec3d       arm_center {0.0, -6.0, 0.0};
-const osg::Vec3d       arm_size {4.0, 12.0, 4.0};
-
 }
 
 
-void WeaponModel::draw(double _weapon_fov, const osg::Matrixd& _camera, const osg::Matrixd& _head) const
+void draw_weapon(const WeaponModel& _weapon, double _weapon_fov, const osg::Matrixd& _camera, const osg::Matrixd& _head)
 {
     // Отдельный проход оружия: своё поле зрения - модель не растягивается при оптическом
     // приближении - и своя ближняя плоскость.
@@ -52,13 +47,14 @@ void WeaponModel::draw(double _weapon_fov, const osg::Matrixd& _camera, const os
 
     // Ружьё закреплено за персонажем: его рамка в осях камеры - как его видит камера прохода.
     // В прицеле камера стоит на прицельной линии ружья (ТЗ, Ф-5).
-    const osg::Matrixd rifle = rifle_frame(_camera, _head);
+    const osg::Matrixd rifle = _weapon.rifle_frame(_camera, _head);
 
     for (const RiflePart& part : rifle_parts())
-        draw_part(rifle, part.center, part.size, rifle_color(part.material));
+        draw_part(rifle, part.center, part.size, raylib_color(part_material(part.material)));
 
     // Рамка руки задана в осях ружья: сначала она, потом рамка ружья.
-    draw_part(arm_frame() * rifle, arm_center, arm_size, skin);
+    const Part arm = weapon_arm_part();
+    draw_part(_weapon.arm_frame() * rifle, arm.center, arm.size, raylib_color(arm.material));
 
     EndMode3D();
 

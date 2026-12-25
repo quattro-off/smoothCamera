@@ -1,5 +1,5 @@
 #include "PosePanel.h"
-#include "CameraAngles.h"
+#include "CharacterModule.h"
 #include "CameraPose.h"
 
 

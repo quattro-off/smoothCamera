@@ -1,5 +1,5 @@
 #include "CameraPose.h"
-#include "CameraAngles.h"
+#include "CharacterModule.h"
 
 #include <algorithm>
 #include <cmath>

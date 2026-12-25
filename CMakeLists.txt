@@ -25,27 +25,11 @@ if(MSVC)
 endif()
 
 
-# --- Решатель камеры -----------------------------------------------------------
-# Библиотека без raylib (ТЗ, 5.1 и А-2 — А-4): математика позы, скалярный решатель,
-# риг камеры и проверка препятствий на простой геометрии. Оси проекта и углы Эйлера
-# берёт из osgMath.
-add_library(CameraSolver STATIC
-    camera/ScalarTransition.cpp
-    camera/CameraRig.cpp
-    camera/Collision.cpp
-)
-
-target_include_directories(CameraSolver PUBLIC
-     "${CMAKE_CURRENT_SOURCE_DIR}/pch"
-     "${CMAKE_CURRENT_SOURCE_DIR}/camera"
-     "${CMAKE_CURRENT_SOURCE_DIR}/source")
-
-if(MSVC)
-    target_compile_options(CameraSolver PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
-endif()
-
-target_link_libraries(CameraSolver PUBLIC osgMath)
-target_compile_features(CameraSolver PUBLIC cxx_std_23)
+# --- Модуль персонажа и камеры ------------------------------------------------
+# Сабмодуль character (github.com/quattro-off/character): персонаж, оружие, решатель камеры
+# и фасад Player, без raylib и ввода (ТЗ, 5.1 и А-2 - А-4). Оси проекта и углы Эйлера - из osgMath,
+# поэтому добавляется после него. Цели: character_core и, вместе с тестами, character_tests.
+add_subdirectory(character)
 
 
 # --- Тесты ---------------------------------------------------------------------
@@ -53,7 +37,7 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     enable_testing()
 
     # Google Test: релиз v1.18.0 скачивается при первой конфигурации и
-    # кёшируется в build/_deps; после чистой сборки сеть нужна один раз.
+    # кэшируется в build/_deps; после чистой сборки сеть нужна один раз.
     include(FetchContent)
     if(POLICY CMP0135)
         # Времена файлов распакованного архива - момент распаковки (иначе CMake 3.24+
@@ -68,37 +52,16 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     )
     FetchContent_MakeAvailable(googletest)
 
-    # Критерии приёмки ТЗ на механизм перемещения камеры
-    # (docs/camera-transitions-tz-v1.5.1.md, разделы 9 и 14.1): без окна, по шагам времени.
+    # Тесты приложения: то, что осталось вне модуля character (его тесты - цель character_tests).
     add_executable(SmoothCamera_tests
         tests/testMain.cpp
-        tests/testScalarTransition.cpp
-        tests/testPoseMath.cpp
-        tests/testCameraAngles.cpp
-        tests/testCameraRig.cpp
-        tests/testArcSide.cpp
-        tests/testFreeCamera.cpp
-        tests/testFreeCameraMode.cpp
-        tests/testPanel.cpp
-        tests/testCollision.cpp
-        tests/testObstacles.cpp
-        tests/testFloorHeight.cpp
-        tests/testSourceEncoding.cpp
-        # Поза персонажа без raylib: стопы на полу при любой высоте пола (ТЗ, 1.2).
-        source/Character.cpp
-        # Ружьё персонажа без raylib: рамки ружья и правой руки, ружьё не задевает тело.
-        tests/testRifle.cpp
-        # Оружие от первого лица без raylib: позы наготове и в прицеле, ось прицела по оси камеры.
-        source/WeaponModel.cpp
-        tests/testWeaponModel.cpp
+        # Генерация высоты пола сцены (ТЗ, 1.2).
+        tests/testFloorGeneration.cpp
     )
 
-    # Заголовки Scene.h подключаются из Character.cpp; raylib здесь только заголовочный.
-    target_include_directories(SmoothCamera_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/raylib/include")
-    target_link_libraries(SmoothCamera_tests PRIVATE CameraSolver GTest::gtest)
-    # Каталог камеры для теста ASCII-кодировки (testSourceEncoding.cpp).
-    target_compile_definitions(SmoothCamera_tests PRIVATE
-        SMOOTHCAMERA_CAMERA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/camera")
+    # FloorHeight.h лежит в source/.
+    target_include_directories(SmoothCamera_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/source")
+    target_link_libraries(SmoothCamera_tests PRIVATE GTest::gtest)
 
     if(MSVC)
         target_compile_options(SmoothCamera_tests PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
@@ -114,9 +77,7 @@ add_executable(SmoothCamera
     source/Scene.cpp
     source/CameraPose.cpp
     source/PartDraw.cpp
-    source/Character.cpp
     source/CharacterDraw.cpp
-    source/WeaponModel.cpp
     source/WeaponModelDraw.cpp
     source/PosePanel.cpp
     source/CameraStatus.cpp
@@ -132,9 +93,9 @@ if(MSVC)
     target_compile_options(SmoothCamera PRIVATE /W4 /permissive- /utf-8 ${OSGMATH_WARNING_FLAGS})
 endif()
 
-# Решатель камеры: вместе с ним приходят osgMath (osg::Matrixd / osg::Vec3d / osg::Quatd)
+# Модуль персонажа и камеры: вместе с ним приходят osgMath (osg::Matrixd / osg::Vec3d / osg::Quatd)
 # и пути к заголовкам <osg/...>.
-target_link_libraries(SmoothCamera PRIVATE CameraSolver)
+target_link_libraries(SmoothCamera PRIVATE character_core)
 target_compile_features(SmoothCamera PRIVATE cxx_std_23)
 
 # --- raylib --------------------------------------------------------------------

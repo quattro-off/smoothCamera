@@ -4,7 +4,7 @@
 #include <cstddef>
 
 #include "CameraPose.h"
-#include "Character.h"
+#include "CharacterModule.h"
 
 
 namespace

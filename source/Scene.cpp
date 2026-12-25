@@ -5,7 +5,7 @@
 #include <random>
 #include <stdexcept>
 
-#include "Collision.h"
+#include "CharacterModule.h"
 #include "FloorHeight.h"
 #include "Random.h"
 
