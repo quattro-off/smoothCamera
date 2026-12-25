@@ -5,7 +5,7 @@
             "name": "MSVC: Debug SmoothCamera",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}\\build\\SmoothCamera.exe",
+            "program": "${workspaceFolder}\\build\\Debug\\SmoothCamera.exe",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}\\build",

@@ -74,6 +74,11 @@ struct CameraConfig
     osg::Vec3d      shoulder {0.0, 0.2, 0.5};           // m, third-person node
     osg::Vec3d      shoulder_aim {0.0, 0.0, 0.6};       // m, node when aiming
 
+    // First person aiming (TZ, F-5): the weapon stays where it is relative to the character, and the
+    // camera moves from the eye point to the sight point of the weapon. The shift in the character frame
+    // at aim = 1, linear in aim; it fades out toward third person. Zero - the camera stays in the eye point.
+    osg::Vec3d      eye_offset_aim {0.0, 0.0, 0.0};     // m
+
     // Fields of view, degrees (vertical).
     double          fov_third = 60.0;
     double          fov_third_aim = 45.0;
@@ -150,6 +155,7 @@ struct CameraInput
     osg::Vec3d      mouse_delta;            // relative mouse movement per frame, px (x right, y down)
 
     double          dt = 0.02;              // time step, seconds
+    bool            set_teleport = false;
 };
 
 // Frame result, before effects are applied.

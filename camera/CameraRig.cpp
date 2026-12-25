@@ -2,8 +2,6 @@
 #include "CameraRig.h"
 #include "mathCompat.h"
 
-#include <cstring>
-
 
 
 
@@ -55,6 +53,7 @@ using Channels = std::array<double, PanelTransitionState::channel_count>;
 struct Placement
 {
     osg::Vec3d     position;        // m
+    osg::Vec3d     position_unaimed;    // m: the same position without the shift to the sight point
     YawPitch       look;            // rad: the camera orientation - yaw and pitch, no roll
     osg::Matrixd   pose;
     double         tan_half_fov = 0.0;
@@ -274,21 +273,46 @@ double sensitivity_of(const CameraState& _state, const CameraConfig& _config, do
     return _tan_half_fov / (view * third + (1.0 - view) * first);
 }
 
+// The shift of the first-person camera to the sight point of the weapon (F-5): the weapon stays where it is
+// relative to the character, and the camera moves from the eye point to its sights. The offset is given in
+// the character frame and taken linearly in aim; toward third person it fades out with the first-person placement.
+osg::Vec3d aim_shift(const CameraState& _state, const CameraConfig& _config, const LookFrame& _frame)
+{
+    const osg::Vec3d& offset = _config.eye_offset_aim;
+
+    return (_frame.forward * offset[0] + _frame.up * offset[1] + _frame.right * offset[2])
+           * (_state.aim.value * (1.0 - std::min(_state.view.value, third_person)));
+}
+
+// The camera placement without the shift to the sight point (F-5) for the frame the last output was built
+// for: the channel values have not stepped yet, so they are that frame's. The shift is not a departure
+// from the eye point - neither for the detour arc nor for hiding the body.
+osg::Vec3d camera_unaimed(const CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _pose, const YawPitch& _look)
+{
+    const osg::Vec3d& offset = _config.eye_offset_aim;
+    if (_state.panel.active || (offset[0] == 0.0 && offset[1] == 0.0 && offset[2] == 0.0))
+        return _pose.getTrans();
+
+    return _pose.getTrans() - aim_shift(_state, _config, lookFrameFromYawPitch(_look[yaw_index], _look[pitch_index]));
+}
+
 // The detour arc decision for the current placement (5.3). A_t is the look direction projected onto the
 // horizontal plane; A_d is the direction from the camera pose of the previous frame to the eye point,
 // projected the same way - the way the camera is heading. The arc is used while the look agrees with that
 // heading, otherwise the offset pulls straight back. Standing in the eye point, the camera has no
-// direction yet: there is no decision until it leaves the point.
+// direction yet: there is no decision until it leaves the point. The shift to the sight point (F-5)
+// does not count as leaving it.
 struct ArcDecision
 {
     bool        enabled;
     int         side;
 };
 
-std::optional<ArcDecision> decide_arc(const CameraState& _state, const osg::Matrixd& _eyes)
+std::optional<ArcDecision> decide_arc(const CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes,
+                                      const YawPitch& _look)
 {
     const osg::Vec3d eyes = _eyes.getTrans();
-    const osg::Vec3d camera = _state.last_pose.getTrans();
+    const osg::Vec3d camera = camera_unaimed(_state, _config, _state.last_pose, _look);
     const osg::Vec3d path_dir(eyes[0] - camera[0], 0.0, eyes[2] - camera[2]);
 
     if (!(path_dir * path_dir > arc_signal * arc_signal))
@@ -304,12 +328,12 @@ std::optional<ArcDecision> decide_arc(const CameraState& _state, const osg::Matr
 // Takes the pending decision while a view segment of the stretch runs; until it is taken the offset pulls
 // straight back. Called every frame: a segment that starts in the eye point gets its decision in the
 // first frame when the camera has left the point.
-void latch_arc(CameraState& _state, const osg::Matrixd& _eyes)
+void latch_arc(CameraState& _state, const CameraConfig& _config, const osg::Matrixd& _eyes, const YawPitch& _look)
 {
     if (!_state.view.active || !_state.arc_stretch || _state.arc_decided)
         return;
 
-    const std::optional<ArcDecision> decision = decide_arc(_state, _eyes);
+    const std::optional<ArcDecision> decision = decide_arc(_state, _config, _eyes, _look);
     if (!decision)
         return;
 
@@ -337,6 +361,9 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
     const osg::Vec3d eyes = _eyes.getTrans();
     const LookFrame frame = lookFrameFromYawPitch(_look[yaw_index], _look[pitch_index]);
 
+    // The shift of the first-person camera to the sight point of the weapon (F-5), by the current aim.
+    const osg::Vec3d to_sight = aim_shift(_state, _config, frame);
+
     // The led follow point (5.5): the lag is removed toward first person and toward the free camera.
     const double lag = view <= third_person ? view : free_camera - view;
     const osg::Vec3d led = eyes + (_state.follow_spring.position - eyes) * lag;
@@ -361,7 +388,8 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
 
         const osg::Vec3d direction = slerp_direction(arc, -frame.forward, view, right);
 
-        placement.position = led + (node_world + direction * arm) * view;
+        placement.position_unaimed = led + (node_world + direction * arm) * view;
+        placement.position = placement.position_unaimed + to_sight;   // in first person - the sight point of the weapon
         placement.look = _look;                // between first and third person the orientation is the look, without blending
     }
     else
@@ -373,6 +401,7 @@ Placement place(const CameraState& _state, const CameraConfig& _config, const os
         const double length = arm + part * (_state.free_distance.value - arm);
 
         placement.position = led + node_world * (1.0 - part) - lookDirection(yaw, pitch) * length;
+        placement.position_unaimed = placement.position;
         placement.look = YawPitch{yaw, pitch};
     }
 
@@ -618,7 +647,7 @@ void start_view_stretch(CameraState& _state, const CameraConfig& _config, const 
     restart(_state.view, end, per_unit * std::abs(end - from), speed_cap / min_duration(_config));
 
     if (stretch)
-        latch_arc(_state, _eyes);
+        latch_arc(_state, _config, _eyes, _look);
 }
 
 // Entering the free camera (5.6): the channels take the current camera placement.
@@ -950,6 +979,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 
     const osg::Vec3d eyes = _eyes.getTrans();
     osg::Vec3d position;
+    osg::Vec3d unaimed;               // the same position without the shift to the sight point (F-5)
     _angles = _state.last_yaw_pitch;
 
     if (_state.panel.active)
@@ -1003,6 +1033,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         }
 
         position = output.pose.getTrans();
+        unaimed = position;
     }
     else if (_state.free_camera.active)
     {
@@ -1016,6 +1047,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         _tan_half_fov = std::tan(camera.fovy * 0.5 * rad_in_deg);
         _angles = YawPitch{camera.yaw, camera.pitch};
         position = output.pose.getTrans();
+        unaimed = position;
     }
     else
     {
@@ -1031,6 +1063,10 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
             limit = wanted;
 
         position = limit < wanted ? eyes + offset * (limit / wanted) : placement.position;
+
+        // The shift to the sight point (F-5) is not a departure from the eye point: the body hides by the
+        // distance from the same placement without it.
+        unaimed = limit < wanted ? eyes + (placement.position_unaimed - eyes) * (limit / wanted) : placement.position_unaimed;
 
         output.pose = placement.pose;
         output.pose.setTrans(position);
@@ -1048,7 +1084,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
         output.hide_body = false;
     else
     {
-        const double distance = (position - eyes).length();
+        const double distance = (unaimed - eyes).length();
         if (_changes)
         {
             if (distance < _config.hide_body_on_distance)
@@ -1066,7 +1102,7 @@ CameraOutput evaluate(CameraState& _state, const CameraConfig& _config, const os
 // 64-bit words. Every field is a double or a three-component vector of doubles, so the object carries no
 // padding; the assertions guard it - a field of another type needs its own handling here. A zero is
 // normalized first, so -0.0 and 0.0 are one setting.
-constexpr std::size_t    config_double_count = 47;      // 41 doubles and two vectors of three doubles
+constexpr std::size_t    config_double_count = 50;      // 41 doubles and three vectors of three doubles
 static_assert(sizeof(osg::Vec3d) == 3 * sizeof(double), "osg::Vec3d is expected to be three doubles");
 static_assert(sizeof(CameraConfig) == config_double_count * sizeof(double),
               "CameraConfig is expected to consist of doubles and vectors of doubles; update config_double_count for a new field");
@@ -1174,6 +1210,9 @@ std::expected<void, ConfigError> CameraConfig::validate() const
         {shoulder_aim[0], "shoulder_aim"},
         {shoulder_aim[1], "shoulder_aim"},
         {shoulder_aim[2], "shoulder_aim"},
+        {eye_offset_aim[0], "eye_offset_aim"},
+        {eye_offset_aim[1], "eye_offset_aim"},
+        {eye_offset_aim[2], "eye_offset_aim"},
         {hide_body_on_distance, "hide_body_on_distance"},
         {hide_body_off_distance, "hide_body_off_distance"},
     };
@@ -1278,7 +1317,7 @@ CameraOutput CameraRig::update(const CameraInput& _input)
         }
 
         // The pending detour arc decision of the running view segment (5.3): the camera pose of the previous frame.
-        latch_arc(state, _input.eyes);
+        latch_arc(state, config_, _input.eyes, look);
 
         step_time(state, config_, _input.eyes, look, dt);
 

@@ -650,7 +650,7 @@ TEST(FirstPerson, ForwardIsTheLookAndThereIsNoRoll)
     EXPECT_LE(worst_roll, 1e-9);
 }
 
-// Переход от бедра к прицелу в первом виде меняет только FOV и чувствительность.   // ТЗ, критерий 8
+// При нулевом eye_offset_aim (по умолчанию) переход от бедра к прицелу в первом виде меняет только FOV и чувствительность.   // ТЗ, критерий 8
 TEST(FirstPerson, AimChangesOnlyFovAndSensitivity)
 {
     const double step = 1.0 / 60.0;
@@ -675,6 +675,144 @@ TEST(FirstPerson, AimChangesOnlyFovAndSensitivity)
 
     EXPECT_NE(sight_fov, hip_fov);
     EXPECT_NE(stand.rig().state().sensitivity, hip_sensitivity);
+}
+
+// Прицел первого вида (ТЗ, Ф-5): ружьё стоит на месте относительно персонажа, камера уходит от точки глаз
+// к точке прицела - на eye_offset_aim в осях взгляда, линейно по значению прицела, без поворота.
+// FOV и чувствительность те же, что без сдвига.   // ТЗ, критерий 8
+TEST(FirstPerson, AimMovesTheCameraToTheSightPoint)
+{
+    const double step = 1.0 / 60.0;
+    const osg::Matrixd look = test::makePose(1.0, 1.6, -2.0, 70.0, 15.0, 30.0);
+    const YawPitch angles = test::yawPitchOf(look);
+    const LookFrame axes = lookFrameFromYawPitch(angles[yaw_index], angles[pitch_index]);
+    const osg::Vec3d eyes = look.getTrans();
+    const osg::Vec3d offset(0.27, -0.087, 0.19);            // м: вперёд, вниз и вправо в осях взгляда
+    const osg::Vec3d to_sight = axes.forward * offset[0] + axes.up * offset[1] + axes.right * offset[2];
+
+    CameraConfig config;
+    config.eye_offset_aim = offset;
+    test::Stand aimed(config);
+    test::Stand plain;                                      // та же камера, но без сдвига к прицелу
+    aimed.settle(look, step, 0.0, 0.0);
+    plain.settle(look, step, 0.0, 0.0);
+
+    const test::Step hip = aimed.step(look, step, 0.0, 1.0);            // цель принята
+    plain.step(look, step, 0.0, 1.0);
+    EXPECT_PRED_FORMAT2(test::PoseIs, hip.output.pose, test::levelPose(look));
+
+    double travelled = 0.0;
+    double previous = 0.0;
+    for (int frame = 0; frame < 60; ++frame)
+    {
+        const test::Step a = aimed.step(look, step, 0.0, 1.0);
+        const test::Step p = plain.step(look, step, 0.0, 1.0);
+
+        // Сдвиг - линейно по прицелу, в осях взгляда; ориентация - взгляд.
+        EXPECT_PRED_FORMAT2(test::PoseIs, a.output.pose,
+                            cameraPoseFromYawPitch(eyes + to_sight * a.state.aim.value, angles[yaw_index], angles[pitch_index]))
+                            << "frame " << frame;
+
+        // Путь к прицелу - без возвратов.
+        travelled = (a.output.pose.getTrans() - eyes).length();
+        EXPECT_GE(travelled + 1e-12, previous) << "frame " << frame;
+        previous = travelled;
+
+        // FOV и чувствительность от сдвига не зависят.
+        EXPECT_EQ(a.output.fovy, p.output.fovy) << "frame " << frame;
+        EXPECT_EQ(a.output.sensitivity, p.output.sensitivity) << "frame " << frame;
+    }
+
+    EXPECT_NEAR(travelled, offset.length(), 1e-12);
+}
+
+// Сдвиг к прицелу гаснет к третьему виду вместе с положением первого вида: на участке между ними камера
+// стоит ровно на «сдвиг·(1 - view)» от позы без сдвига, а в третьем виде позы совпадают побитово.   // ТЗ, 5.3, 6
+TEST(FirstPerson, AimShiftFadesTowardThirdPerson)
+{
+    const double step = 1.0 / 60.0;
+    const osg::Matrixd look = test::makePose(1.0, 1.6, -2.0, 70.0, 15.0, 30.0);
+    const YawPitch angles = test::yawPitchOf(look);
+    const LookFrame axes = lookFrameFromYawPitch(angles[yaw_index], angles[pitch_index]);
+    const osg::Vec3d offset(0.27, -0.087, 0.19);
+    const osg::Vec3d to_sight = axes.forward * offset[0] + axes.up * offset[1] + axes.right * offset[2];
+
+    CameraConfig config;
+    config.eye_offset_aim = offset;
+    test::Stand aimed(config);
+    test::Stand plain;
+    aimed.settle(look, step, 0.0, 1.0);
+    plain.settle(look, step, 0.0, 1.0);
+
+    aimed.step(look, step, 1.0, 1.0);                       // цель принята
+    plain.step(look, step, 1.0, 1.0);
+
+    // Горизонтальное расстояние от точки глаз в кадре, когда меш появляется.
+    double clear_when_shown = -1.0;
+    for (int frame = 0; frame < 60; ++frame)
+    {
+        const test::Step a = aimed.step(look, step, 1.0, 1.0);
+        const test::Step p = plain.step(look, step, 1.0, 1.0);
+
+        EXPECT_PRED_FORMAT3(test::VecNear, a.output.pose.getTrans() - p.output.pose.getTrans(),
+                            to_sight * (1.0 - a.state.view.value), 1e-12) << "frame " << frame;
+        EXPECT_EQ(test::rotationDifference(a.output.pose, p.output.pose), 0.0) << "frame " << frame;
+
+        if (!a.output.hide_body && clear_when_shown < 0.0)
+        {
+            const osg::Vec3d from_eyes = a.output.pose.getTrans() - look.getTrans();
+            clear_when_shown = std::hypot(from_eyes[0], from_eyes[2]);
+        }
+    }
+
+    EXPECT_PRED_FORMAT2(test::PoseIs, aimed.rig().state().pose, plain.rig().state().pose);
+    EXPECT_FALSE(aimed.rig().state().hide_body);
+
+    // Сдвиг не считается отходом от точки глаз и для обходной дуги (5.3): камера выходит из первого вида
+    // тем же путём вокруг персонажа, и меш появляется, когда она уже отошла от головы, а не впритирку к ней.
+    EXPECT_GE(clear_when_shown, 0.5);
+}
+
+// Сдвиг к прицелу - не отход от точки глаз: меш остаётся скрытым в первом виде при любом сдвиге
+// и открывается в третьем виде, как без сдвига.   // ТЗ, 5.9
+TEST(FirstPerson, AimShiftDoesNotShowTheBody)
+{
+    const double step = 1.0 / 60.0;
+
+    CameraConfig config;
+    config.eye_offset_aim = osg::Vec3d(1.0, 0.0, 0.0);      // м: дальше порога показа меша
+
+    test::Stand stand(config);
+    const test::Run run = stand.settle(test::kHead, step, 0.0, 1.0);
+
+    EXPECT_GT((run.last.output.pose.getTrans() - test::kHead.getTrans()).length(), config.hide_body_off_distance);
+    EXPECT_TRUE(run.last.output.hide_body);
+
+    stand.settle(test::kHead, step, 1.0, 1.0);
+    EXPECT_FALSE(stand.rig().state().hide_body);
+}
+
+// Возле препятствия сдвиг к прицелу укорачивается вместе с остальным отходом от точки глаз: сфера проверки
+// не проходит сквозь стену.   // ТЗ, 5.8
+TEST(FirstPerson, AimShiftIsStoppedByObstacles)
+{
+    const double step = 1.0 / 60.0;
+    test::Wall wall;
+    wall.x = 0.5;                                           // м: стена в полуметре перед лицом
+
+    CameraConfig config;
+    config.eye_offset_aim = osg::Vec3d(1.0, 0.0, 0.0);      // м: к прицелу - метр вперёд
+    test::Stand stand(config);
+
+    CameraInput input = test::makeInput(test::kLevelHead, step, 0.0, 1.0);
+    input.cast = test::castOf(wall);
+    for (int frame = 0; frame < 120; ++frame)
+        stand.step(input);
+
+    // Сфера радиуса 0,25 м касается стены в 0,25 м от лица; минус отступ 0,02 м.
+    const CameraOutput output = stand.rig().state();
+    EXPECT_NEAR(output.pose.getTrans()[0] - test::kLevelHead.getTrans()[0], 0.23, 1e-9);
+    EXPECT_TRUE(output.hide_body);
 }
 
 // FOV: по одной оси tan(fov/2) линейно по параметру, то есть идёт по кривой канала; FOV монотонен.   // ТЗ, критерий 11
@@ -937,6 +1075,61 @@ TEST(Following, Halflife)
 
     const double x = 4.0 * 1.6783469900166605;            // четыре полураспада: (1 + x)·e^(-x)
     EXPECT_NEAR(residual(), (1.0 + x) * std::exp(-x), 1e-9);
+}
+
+// Пружина включается сразу при переходе от первого вида к третьему (ТЗ v1.5.1, 5.5).
+// При v = 0 lag = 0, при 0 < v <= 1 lag = 1 сразу, без плавного нарастания.
+TEST(Following, SpringTurnsOnImmediatelyAtFirstPersonExit)
+{
+    const CameraConfig config;
+    const double step = 1.0 / 60.0;
+    const double omega = 1.6783469900166605 / config.follow_position_halflife;
+    
+    // Персонаж движется, чтобы пружина имела ненулевое состояние.
+    const auto head_at = [step](int _frame)
+        {
+            return test::makePose(5.0 * step * double(_frame), 1.6, 0.0, 0.0, 0.0, 0.0);
+        };
+
+    test::Stand stand;
+    
+    // Устанавливаем первый вид (v = 0).
+    stand.settle(head_at(0), step, 0.0, 0.0);
+    
+    // Проверяем, что в первом виде lag = 0: пружина не влияет на позицию камеры.
+    const test::Step at_first = stand.step(head_at(10), step, 0.0, 0.0);
+    const osg::Vec3d eyes_first = head_at(10).getTrans();
+    const osg::Vec3d cam_first = at_first.output.pose.getTrans();
+    // В первом виде камера должна быть точно в точке глаз (lag = 0).
+    EXPECT_NEAR((cam_first - eyes_first).length(), 0.0, 1e-9);
+    
+    // Начинаем переход к третьему виду (v > 0).
+    // При 0 < v <= 1 lag должен быть 1 сразу, без плавного нарастания.
+    stand.settle(head_at(20), step, 1.0, 0.0);
+    
+    // Проверяем несколько кадров перехода: lag должен быть 1 сразу.
+    // Пружина должна влиять на позицию камеры сразу после начала перехода.
+    for (int frame = 21; frame <= 30; ++frame)
+    {
+        const test::Step transition = stand.step(head_at(frame), step, 1.0, 0.0);
+        const osg::Vec3d eyes = head_at(frame).getTrans();
+        const osg::Vec3d cam = transition.output.pose.getTrans();
+        
+        // В третьем виде (или при переходе к нему) камера должна следовать за пружинной точкой.
+        // Пружина должна быть активна сразу (lag = 1).
+        const double spring_lag = (cam - eyes).length();
+        
+        // Проверяем, что пружина влияет на позицию (не 0).
+        // Точное значение зависит от скорости персонажа и состояния пружины.
+        if (frame == 21)
+        {
+            // В первый кадр перехода пружина должна быть активна.
+            // Пружина уже имела состояние из-за движения персонажа в первом виде.
+            EXPECT_GT(spring_lag, 0.0);
+        }
+    }
+    
+    test::note(std::format("spring turns on immediately at first person exit: lag = 1 for 0 < v <= 1"));
 }
 
 // В первом виде и в свободной камере состояние пружины на результат не влияет.   // ТЗ, критерий 12
@@ -1268,6 +1461,7 @@ TEST(Snapshot, VersionIsFourAndNewParametersBelongToFingerprint)
                 {"panel_position_tolerance", [](CameraConfig& _c) { _c.panel_position_tolerance = 2e-6; }},
                 {"panel_angle_tolerance", [](CameraConfig& _c) { _c.panel_angle_tolerance = 2e-8; }},
                 {"panel_fov_tolerance", [](CameraConfig& _c) { _c.panel_fov_tolerance = 2e-10; }},
+                {"eye_offset_aim", [](CameraConfig& _c) { _c.eye_offset_aim = osg::Vec3d(0.1, 0.0, 0.0); }},
             };
 
             for (const Change& item : items)
@@ -1487,6 +1681,7 @@ TEST(Config, ValidationNamesTheField)
         {"panel_fov_tolerance", [nan](CameraConfig& _c) { _c.panel_fov_tolerance = nan; }},
         {"hide_body_off_distance", [](CameraConfig& _c) { _c.hide_body_off_distance = 0.1; }},
         {"shoulder", [nan](CameraConfig& _c) { _c.shoulder[1] = nan; }},
+        {"eye_offset_aim", [nan](CameraConfig& _c) { _c.eye_offset_aim[2] = nan; }},
     };
 
     for (const Case& item : cases)

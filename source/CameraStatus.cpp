@@ -54,7 +54,7 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
         std::format("Camera: {}{}", mode_name(_state), _output.moving ? " (moving)" : ""),
         std::format("Aim: {:.2f}   FOV: {:.1f}   Body: {}", _state.aim.value, _output.fovy,
                     _output.hide_body ? "hidden" : "shown"),
-        "1 first person, 2 third person, 3 orbit camera, 4 free camera, hold Shift to aim, T teleport",
+        "1 first person, 2 third person, 3 orbit camera, 4 free camera, hold Shift to aim, T teleport, R rifle",
         free ? "WASD/QE move the camera, hold the right mouse button to look; panel: Apply/Random; 1, 2, 3 return to the character"
              : "Hold the right mouse button to look; wheel: zoom; WASD: walk",
     };

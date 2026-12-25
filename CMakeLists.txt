@@ -69,7 +69,7 @@ if(SMOOTHCAMERA_BUILD_TESTS)
     FetchContent_MakeAvailable(googletest)
 
     # Критерии приёмки ТЗ на механизм перемещения камеры
-    # (docs/camera-transitions-tz-v1.5.md, разделы 9 и 14.1): без окна, по шагам времени.
+    # (docs/camera-transitions-tz-v1.5.1.md, разделы 9 и 14.1): без окна, по шагам времени.
     add_executable(SmoothCamera_tests
         tests/testMain.cpp
         tests/testScalarTransition.cpp
@@ -86,6 +86,11 @@ if(SMOOTHCAMERA_BUILD_TESTS)
         tests/testSourceEncoding.cpp
         # Поза персонажа без raylib: стопы на полу при любой высоте пола (ТЗ, 1.2).
         source/Character.cpp
+        # Ружьё персонажа без raylib: рамки ружья и правой руки, ружьё не задевает тело.
+        tests/testRifle.cpp
+        # Оружие от первого лица без raylib: позы наготове и в прицеле, ось прицела по оси камеры.
+        source/WeaponModel.cpp
+        tests/testWeaponModel.cpp
     )
 
     # Заголовки Scene.h подключаются из Character.cpp; raylib здесь только заголовочный.
@@ -108,8 +113,11 @@ add_executable(SmoothCamera
     source/main.cpp
     source/Scene.cpp
     source/CameraPose.cpp
+    source/PartDraw.cpp
     source/Character.cpp
     source/CharacterDraw.cpp
+    source/WeaponModel.cpp
+    source/WeaponModelDraw.cpp
     source/PosePanel.cpp
     source/CameraStatus.cpp
 	source/raygui.cpp

@@ -10,6 +10,7 @@
 #include "Character.h"
 #include "PosePanel.h"
 #include "Scene.h"
+#include "WeaponModel.h"
 
 
 namespace
@@ -155,9 +156,15 @@ void run()
     character.floor_height = scene.floor_height();
     character.position = osg::Vec3d(0.0, character.floor_height, 0.0);
 
+    // Оружие от первого лица: ружьё и правая рука в осях взгляда персонажа, рисуются отдельным проходом,
+    // пока тело скрыто.
+    const WeaponModel weapon;
+
     // Камера прикреплена к персонажу: решатель состояний с параметрами по умолчанию,
     // старт - третий вид за спиной. Препятствия - пол и боксы сцены.
-    const CameraConfig config;
+    // В прицеле первого вида ружьё остаётся на месте, а камера уходит от глаз к его прицелу (ТЗ, Ф-5).
+    CameraConfig config;
+    config.eye_offset_aim = weapon.sight_offset();
     std::expected<CameraRig, ConfigError> created = CameraRig::create(config);
     if (!created)
     {
@@ -216,6 +223,11 @@ void run()
             rig.teleport(character.head());
         }
 
+        // Ружьё - за спиной или у плеча, по клавише R; переносится сразу, без анимации. В свободной
+        // камере персонаж неподвижен (ТЗ, 1.1) - клавиша не действует.
+        if (!free_mode && IsKeyPressed(KEY_R))
+            character.toggle_rifle();
+
         // В свободной камере персонаж полностью неподвижен (ТЗ, 1.1): WASD двигает камеру.
         // Иначе WASD двигает персонажа относительно камеры: W и S - от неё и к ней,
         // A и D - влево и вправо. Пройдённый путь зависит от времени кадра, а не от их числа.
@@ -249,6 +261,11 @@ void run()
             character.draw();
 
         EndMode3D();
+
+        // Оружие от первого лица (ТЗ, Ф-5, Р-11) - отдельным проходом, пока тело скрыто и ружьё
+        // у плеча; за спиной его не видно. Ружьё закреплено за персонажем: в прицеле камера сама пришла к его прицелу.
+        if (output.hide_body && character.rifle == RifleMode::at_shoulder)
+            weapon.draw(output.weapon_fov, output.pose, input.eyes);
 
         // Панель управления - только в режиме свободной камеры (ТЗ, 1.1). Поза из полей -
         // цель поездки внутри свободной камеры: наклон в пределах наклона камеры, положение
