@@ -97,6 +97,13 @@ PlayerInput read_command(bool _free, const osg::Vec3d& _position)
         return input;
     }
 
+    // Походка: с Space - бег, с левого Ctrl - спринт (если нажаты обе, спринт). Скорость при
+    // этом меняется плавно - в Character::locomotion.
+    if (IsKeyDown(KEY_LEFT_CONTROL))
+        input.gait = Gait::sprint;
+    else if (IsKeyDown(KEY_SPACE))
+        input.gait = Gait::run;
+
     // Телепорт в противоположную точку пола (клавиша T): персонаж сразу встаёт туда.
     if (IsKeyPressed(KEY_T))
         input.teleport_to = osg::Vec3d(-_position[0], _position[1], -_position[2]);

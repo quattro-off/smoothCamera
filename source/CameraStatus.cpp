@@ -56,7 +56,7 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
                     _output.hide_body ? "hidden" : "shown"),
         "1 first person, 2 third person, 3 orbit camera, 4 free camera, hold Shift to aim, T teleport, R rifle",
         free ? "WASD/QE move the camera, hold the right mouse button to look; panel: Apply/Random; 1, 2, 3 return to the character"
-             : "Hold the right mouse button to look; wheel: zoom; WASD: walk",
+             : "Hold the right mouse button to look; wheel: zoom; WASD: walk, Space: run, Ctrl: sprint",
     };
 
     const int top = GetScreenHeight() - status_margin - int(lines.size()) * line_step + (line_step - text_size);
