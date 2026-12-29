@@ -57,7 +57,7 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
                     _output.hide_body ? "hidden" : "shown"),
         "1 first person, 2 third person, 3 orbit camera, 4 free camera, hold Shift to aim, T teleport, R rifle",
         free ? "WASD/QE move the camera, hold the right mouse button to look; panel: Apply/Random; 1, 2, 3 return to the character"
-             : "Hold the right mouse button to look; wheel: zoom; WASD: walk, Space: run, Ctrl: sprint",
+             : "Hold the right mouse button to look; wheel: zoom; WASD: walk, Space: run, Ctrl: sprint, C: crouch, X: prone",
     };
 
     const int top = GetScreenHeight() - status_margin - int(lines.size()) * line_step + (line_step - text_size);
@@ -76,18 +76,21 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
 }
 
 void draw_locomotion_debug(const Character& _character
-                          , const osg::Vec3d& _direction, Gait _gait, const osg::Vec3d& _moved)
+                          , const osg::Vec3d& _direction, Gait _gait, EUnitMovementStatus _action
+                          , const osg::Vec3d& _moved)
 {
     // Отладочный вывод Locomotion в левом верхнем углу: вход кадра (направление и походка)
     // и выход (скорость, азимут, рыскание корпуса, перемещение за кадр). Тот же стиль, что
     // у статуса камеры, только угол другой - строки не перекрываются.
     constexpr double      deg_in_rad = 180.0 / std::numbers::pi;
 
-    const char* gait_name = _gait == Gait::run ? "run" : _gait == Gait::sprint ? "sprint" : "walk";
+    const char* gait_name = _gait == Gait::run ? "run" : _gait == Gait::sprint ? "sprint"
+                         : _gait == Gait::slow ? "slow" : "walk";
+    const char* posture_name = _action == EUnitMovementStatus::move_crouch ? "crouch" : _action == EUnitMovementStatus::move_prone ? "prone" : "stand";
 
     const std::array<std::string, 3> lines {
-        std::format("Locomotion in : dir ({:+.2f}, {:+.2f})   gait: {}"
-                  , _direction[0], _direction[2], gait_name),
+        std::format("Locomotion in : dir ({:+.2f}, {:+.2f})   gait: {}   posture: {}"
+                  , _direction[0], _direction[2], gait_name, posture_name),
         std::format("Locomotion out: speed {:.2f} m/s   azimuth {:.1f} deg   yaw {:.1f} deg"
                   , _character.locomotion.speed()
                   , _character.locomotion.azimuth() * deg_in_rad

@@ -22,7 +22,7 @@ void draw_character(const Character& _character)
     // в осях мира - её рамка, умноженная на рамку персонажа.
     const osg::Matrixd character_frame = _character.frame();
 
-    for (const Part& part : body_parts())
+    for (const Part& part : body_parts(_character.locomotion.action()))
         draw_part_in(character_frame, part);
 
     draw_part_in(_character.right_arm_frame() * character_frame, right_arm_part());

@@ -104,6 +104,10 @@ PlayerInput read_command(bool _free, const osg::Vec3d& _position)
     else if (IsKeyDown(KEY_SPACE))
         input.gait = Gait::run;
 
+    // Положения: C - пригнуться, X - лечь (удержание); отпущено - стоять. Переход гасит
+    // скорость до нуля за время из LocomotionConfig, затем возвращает её к походке положения.
+    input.action = IsKeyDown(KEY_C) ? EUnitMovementStatus:: move_crouch : IsKeyDown(KEY_X) ? EUnitMovementStatus::move_prone : EUnitMovementStatus::move_stand;
+
     // Телепорт в противоположную точку пола (клавиша T): персонаж сразу встаёт туда.
     if (IsKeyPressed(KEY_T))
         input.teleport_to = osg::Vec3d(-_position[0], _position[1], -_position[2]);
@@ -230,7 +234,7 @@ void run()
         }
 
         draw_camera_status(player.rig().save(), output);
-        draw_locomotion_debug(character, direction, input.gait, moved);
+        draw_locomotion_debug(character, direction, input.gait, input.action, moved);
 
         EndDrawing();
     }
