@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <string>
 
 #include "raylib.h"
@@ -67,6 +68,41 @@ void draw_camera_status(const CameraState& _state, const CameraOutput& _output)
         width = std::max(width, MeasureText(line.c_str(), text_size));
 
     constexpr int     pad = 6;          // отступ текста от краёв подложки
+    const int height = (int(lines.size()) - 1) * line_step + text_size + 2 * pad;
+    DrawRectangle(status_x - pad, top - pad, width + 2 * pad, height, Fade(RAYWHITE, 0.8f));
+
+    for (std::size_t i = 0; i < lines.size(); ++i)
+        DrawText(lines[i].c_str(), status_x, top + int(i) * line_step, text_size, text_color);
+}
+
+void draw_locomotion_debug(const Character& _character
+                          , const osg::Vec3d& _direction, Gait _gait, const osg::Vec3d& _moved)
+{
+    // Отладочный вывод Locomotion в левом верхнем углу: вход кадра (направление и походка)
+    // и выход (скорость, азимут, рыскание корпуса, перемещение за кадр). Тот же стиль, что
+    // у статуса камеры, только угол другой - строки не перекрываются.
+    constexpr double      deg_in_rad = 180.0 / std::numbers::pi;
+
+    const char* gait_name = _gait == Gait::run ? "run" : _gait == Gait::sprint ? "sprint" : "walk";
+
+    const std::array<std::string, 3> lines {
+        std::format("Locomotion in : dir ({:+.2f}, {:+.2f})   gait: {}"
+                  , _direction[0], _direction[2], gait_name),
+        std::format("Locomotion out: speed {:.2f} m/s   azimuth {:.1f} deg   yaw {:.1f} deg"
+                  , _character.locomotion.speed()
+                  , _character.locomotion.azimuth() * deg_in_rad
+                  , _character.yaw * deg_in_rad),
+        std::format("               : moved {:.3f} m   at ({:+.2f}, {:+.2f})"
+                  , _moved.length(), _character.position[0], _character.position[2]),
+    };
+
+    const int top = status_margin;
+
+    int width = 0;
+    for (const std::string& line : lines)
+        width = std::max(width, MeasureText(line.c_str(), text_size));
+
+    constexpr int     pad = 6;
     const int height = (int(lines.size()) - 1) * line_step + text_size + 2 * pad;
     DrawRectangle(status_x - pad, top - pad, width + 2 * pad, height, Fade(RAYWHITE, 0.8f));
 

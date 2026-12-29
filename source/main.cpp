@@ -169,6 +169,12 @@ void run()
         input.dt = dt;
         input.cast = cast;
 
+        // Отладочный вывод Locomotion: вход кадра - направление относительно камеры и походка;
+        // позиция до кадра - чтобы измерить перемещение после него.
+        const osg::Vec3d direction = move_direction(output.pose, input.move_forward
+                                                  , input.move_back, input.move_left, input.move_right);
+        const osg::Vec3d before = character.position;
+
         // При входе в свободную камеру поля панели показывают текущую позу камеры.
         if (player.free_camera() && !was_free)
             panel.set_pose(output.pose);
@@ -176,6 +182,8 @@ void run()
         // Кадр игрока: вид, свободная камера, голова, ружьё, ходьба и шаг решателя камеры.
         output = player.update(input);
         was_free = player.free_camera();
+
+        const osg::Vec3d moved = character.position - before;
 
         BeginMode3D(make_camera(output.pose, output.fovy));
         scene.draw();
@@ -222,6 +230,7 @@ void run()
         }
 
         draw_camera_status(player.rig().save(), output);
+        draw_locomotion_debug(character, direction, input.gait, moved);
 
         EndDrawing();
     }

@@ -3,6 +3,7 @@ build/
 build-*/
 out/
 .zcode/
+docs/tests
 
 # Файлы CMake, попавшие в корень проекта
 CMakeCache.txt
